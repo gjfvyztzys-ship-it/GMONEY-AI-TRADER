@@ -3735,7 +3735,7 @@ window.addEventListener("DOMContentLoaded",()=>{
 const card=document.createElement("div");
 card.className="card";
 card.innerHTML=`
-<h2>Pesquisa seletiva — V22.0</h2>
+<h2>Pesquisa seletiva — V23.0</h2>
 <p>Protecao de capital | Pesquisa seletiva</p><p>Somente simulacao. Nenhuma autorizacao para operar real.</p>
 <p>Walk-forward | Gestao de banca | Diario</p>
 <p>Banca inicial: R$300</p>
@@ -3753,7 +3753,7 @@ const header=document.querySelector("header");
 if(header){
 header.after(card);
 for(const el of header.querySelectorAll("p,h1,h2,span")){
-el.textContent=el.textContent.replace(/V\d+(?:\.\d+)?/g,"V22.0");
+el.textContent=el.textContent.replace(/V\d+(?:\.\d+)?/g,"V23.0");
 }
 }else document.body.prepend(card);
 
@@ -4322,7 +4322,7 @@ new Blob([csv],{type:"text/csv;charset=utf-8"})
 
 const a=document.createElement("a");
 a.href=url;
-a.download="GMONEY-V22-DIARIO.csv";
+a.download="GMONEY-V23-DIARIO.csv";
 a.click();
 setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
@@ -4331,15 +4331,15 @@ setTimeout(()=>URL.revokeObjectURL(url),1000);
 
 <script>
 window.addEventListener("DOMContentLoaded",()=>{
-const keep=new Set(["Projeto de 30 dias","Diario operacional","Historico de operacoes","Disciplina operacional","GMONEY V12.0","Pesquisa seletiva — V22.0"]);
+const keep=new Set(["Projeto de 30 dias","Diario operacional","Historico de operacoes","Disciplina operacional","GMONEY V12.0","Pesquisa seletiva — V23.0"]);
 for(const card of document.querySelectorAll(".card")){
  const h=card.querySelector("h2");
  if(h&&!keep.has(h.textContent.trim())){card.hidden=true;card.style.display="none";}
  if(h?.textContent.trim()==="GMONEY V12.0")h.textContent="Central de dados históricos";
 }
 const header=document.querySelector("header");
-if(header?.querySelector("p"))header.querySelector("p").textContent="AI TRADER | V22.0 — Capital Protection";
-document.title="GMONEY AI TRADER V22";
+if(header?.querySelector("p"))header.querySelector("p").textContent="AI TRADER | V23.0 — Capital Protection";
+document.title="GMONEY AI TRADER V23";
 const demo=document.createElement("div");demo.className="card";
 demo.innerHTML='<h2>Diario prospectivo demonstrativo</h2><p>Registre todos os sinais antes do resultado. Compare cotacoes Coinbase e Pocket Option manualmente. Inicio do protocolo: 03/12/2026; dados anteriores nao sao ineditos.</p><label>Data e hora do sinal (BRT)</label><input id="p20time" type="datetime-local"><label>Direcao</label><select id="p20dir"><option>CALL</option><option>PUT</option></select><label>Cotacao Coinbase</label><input id="p20cb" type="number" step="any"><label>Cotacao Pocket Option demo</label><input id="p20po" type="number" step="any"><button id="p20add">Registrar sinal antes do resultado</button><pre id="p20list" style="white-space:pre-wrap"></pre><div id="p20actions"></div>';
 document.querySelector("main")?.append(demo);
@@ -4503,9 +4503,11 @@ save();render();get("v22status").textContent="Monitorando | ultima vela fechada:
 }
 get("v22start").onclick=()=>{if(active)return;active=true;tick();timer=setInterval(tick,15000);};
 get("v22stop").onclick=()=>{active=false;clearInterval(timer);get("v22status").textContent="Monitoramento parado.";};
-get("v22csv").onclick=()=>{const csv=["tipo;inicio_utc;observado_utc;direcao;resultado;entrada_teorica;saida;lacunas",...state.rows.map(x=>["sinal",new Date(x.start*1000).toISOString(),new Date(x.observed*1000).toISOString(),x.dir,x.result,x.entry??"",x.exit??"",""].join(";")),...state.checks.map(x=>["verificacao",new Date(x.start*1000).toISOString(),new Date(x.observed*1000).toISOString(),x.signal,"","","",x.gap].join(";"))].join("\n");const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));const link=document.createElement("a");link.href=url;link.download="GMONEY-V22-PROSPECTIVO.csv";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+get("v22csv").onclick=()=>{const csv=["tipo;inicio_utc;observado_utc;direcao;resultado;entrada_teorica;saida;lacunas",...state.rows.map(x=>["sinal",new Date(x.start*1000).toISOString(),new Date(x.observed*1000).toISOString(),x.dir,x.result,x.entry??"",x.exit??"",""].join(";")),...state.checks.map(x=>["verificacao",new Date(x.start*1000).toISOString(),new Date(x.observed*1000).toISOString(),x.signal,"","","",x.gap].join(";"))].join("\n");const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));const link=document.createElement("a");link.href=url;link.download="GMONEY-V23-PROSPECTIVO.csv";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 render();
 });
 </script>
-</body>
+<script>
+window.addEventListener("DOMContentLoaded",()=>{const card=document.createElement("div");card.className="card";card.innerHTML='<h2>Monitor na nuvem V23</h2><p>Requer Worker Cloudflare ativo e KV AUDIT. Nao confundir com scanner local.</p><input id="cloudurl" placeholder="https://gmoney-cloud-monitor....workers.dev"><button id="cloudcheck">Consultar nuvem</button><button id="cloudexport" disabled>Exportar auditoria JSON</button><pre id="cloudout" style="white-space:pre-wrap">Nuvem ainda nao verificada.</pre>';document.querySelector("header").after(card);const get=id=>document.getElementById(id);let data=null;get("cloudurl").value=localStorage.getItem("gmoney_cloud_url")||"";get("cloudcheck").onclick=async()=>{try{const u=new URL(get("cloudurl").value);if(u.protocol!=="https:"||!u.hostname.endsWith(".workers.dev"))throw Error("Informe URL HTTPS do Worker");localStorage.setItem("gmoney_cloud_url",u.origin);const r=await fetch(u.origin+"/status",{cache:"no-store"});if(!r.ok)throw Error("HTTP "+r.status);data=await r.json();const w=data.rows.filter(x=>x.result==="WIN").length,l=data.rows.filter(x=>x.result==="LOSS").length;get("cloudout").textContent=(data.lastRun?"Ultima coleta: "+new Date(data.lastRun*1000).toISOString():"Nenhuma coleta confirmada")+"\nSinais: "+data.rows.length+" | "+w+"W/"+l+"L | verificacoes "+data.checks.length;get("cloudexport").disabled=false;}catch(e){get("cloudout").textContent="Nuvem nao verificada: "+e.message;}};get("cloudexport").onclick=()=>{if(!data)return;const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="GMONEY-V23-CLOUD.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};});
+</script></body>
 </html>
