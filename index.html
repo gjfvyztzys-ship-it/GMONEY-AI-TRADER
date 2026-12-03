@@ -760,7 +760,7 @@ if(c[0]*1000>=ini&&c[0]*1000<fim)
 mapa.set(c[0],c);
 }
 out.textContent="Carregando "+ativo+"\nVelas: "+mapa.size;
-await new Promise(r=>setTimeout(r,400));
+await new Promise(r=>setTimeout(r,0));
 }
 return [...mapa.values()].sort((a,b)=>a[0]-b[0]);
 }
