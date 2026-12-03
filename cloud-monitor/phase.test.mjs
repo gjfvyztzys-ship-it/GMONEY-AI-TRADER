@@ -25,17 +25,19 @@ for(const at of ["2026-12-06T03:00:00Z","2026-12-06T07:00:00Z","2026-12-06T18:00
   await pending;
   assert.deepEqual(legacy.state.checks[0],old);
   assert.equal(legacy.state.checks.at(-1).signal,1);
-  assert.equal(legacy.state.rows.at(-1).phase,"V24.1");
+  assert.equal(legacy.state.rows.at(-1).phase,"V24.2");
   const updated=legacy["v24:state"];
-  assert.equal(updated.trades.length,1);
-  assert.equal(updated.trades[0].phase,"V24.1");
+  assert.equal(updated.trades.length,0);
+  assert.deepEqual(Object.values(updated.expirationLabsV242).map(lab=>lab.trades[0].expirationMinutes),[5,10,15]);
+  for (const lab of Object.values(updated.expirationLabsV242)) assert.equal(lab.trades[0].phase,"V24.2");
   const result=await (await worker.fetch(new Request("https://unit.test/v24/status"),env)).json();
   assert.equal(result.initialBalance,30700);
   assert.equal(result.stake,1000);
   assert.equal(result.validation.hours.length,24);
   const h=((slot-10800)/3600)%24;
   assert.equal(result.validation.hours[h].checks,1);
-  assert.equal(result.validation.hours[h].signals,1);
+  assert.equal(result.validation.hours[h].signals,0);
+  assert.ok(result.expirationComparison.every(lab=>lab.samples===1&&!lab.eligible));
  }finally{Date.now=realNow;globalThis.fetch=realFetch}
 }
 
@@ -53,16 +55,16 @@ const api=async (url,options)=>{
  const p=JSON.parse(options.body);messages.push(p.text);
  return Response.json({ok:true,result:{message_id:messages.length,chat:{type:"private",id:p.chat_id}}});
 };
-const validationV241={startedAt:sunday-1200,recentHours:{[sunday-3600]:{checks:4,failures:1,signals:0}}};
-const state={validationV241,balance:30700,trades:[]};
+const validationV242={startedAt:sunday-1200,recentHours:{[sunday-3600]:{checks:4,failures:1,signals:0}}};
+const state={validationV242,balance:30700,trades:[]};
 await notifyTelegram(state,env,sunday+20,api);
 await notifyTelegram(state,env,sunday+300,api);
 await notifyTelegram(state,env,sunday+1900,api);
 assert.equal(messages.length,1);
 assert.match(messages[0],/Verificações: 4 · Falhas: 1 · Sinais simulados: 0/);
-assert.equal(JSON.parse(telegramKV.get("v24:telegram:receipt:v24.1:hour:"+sunday)).result,"sent");
+assert.equal(JSON.parse(telegramKV.get("v24:telegram:receipt:v24.2:hour:"+sunday)).result,"sent");
 const signal={id:"madrugada",result:"PENDENTE",direction:1,observedAt:sunday+1300,expiresAt:sunday+2200};
 await notifyTelegram({...state,trades:[signal]},env,sunday+1320,api);
 assert.equal(messages.length,2);
 assert.match(messages[1],/Sinal simulado/);
-console.log("V24.1 OK: domingo, múltiplos horários nos dois motores, filtros, auditoria de fase, relatório sem sinal e alertas de madrugada.");
+console.log("V24.2 OK: domingo, múltiplos horários nos dois motores, filtros, auditoria de fase, relatório sem sinal e alertas de madrugada.");

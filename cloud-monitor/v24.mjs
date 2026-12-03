@@ -4,7 +4,12 @@ const INITIAL = 30700;
 const CAPITAL_ADJUSTMENT_ID = "v24-capital-307";
 const CAPITAL_ADJUSTMENT_AT = 1796323886;
 const STAKE = 1000;
-const PHASE = "V24.1";
+const PHASE = "V24.2";
+const EXPIRATIONS = [5, 10, 15];
+const MAX_SIGNAL_AGE = 45;
+const MIN_DECIDED = 30;
+// One-sided nominal 95% family coverage for three comparisons.
+const SELECTION_Z = 2.128045234;
 const STRATEGY = "v24.1-btc-reversao-lateral-rsi";
 const SOURCE = "Coinbase Exchange BTC-USD";
 const DAY = new Intl.DateTimeFormat("sv-SE", {timeZone: "America/Sao_Paulo"});
@@ -36,7 +41,7 @@ const hourFormat = new Intl.DateTimeFormat("pt-BR", {
 const localHour = seconds => Number(hourFormat.format(new Date(seconds * 1000)));
 
 function phaseBucket(state, slot) {
-  const validation = state.validationV241 ??= {
+  const validation = state.validationV242 ??= {
     phase: PHASE, startedAt: slot,
     checksByHour: Array(24).fill(0), failuresByHour: Array(24).fill(0), recentHours: {}
   };
@@ -48,7 +53,7 @@ function phaseBucket(state, slot) {
 }
 
 function phaseStats(state) {
-  const phase = state.validationV241;
+  const phase = state.validationV242;
   const hours = Array.from({length: 24}, (_, hour) => ({
     hour, checks: phase?.checksByHour[hour] ?? 0,
     failures: phase?.failuresByHour[hour] ?? 0,
@@ -104,7 +109,7 @@ function candlesThrough(raw, slot) {
   return candles;
 }
 
-function settle(state, candles, slot, now) {
+function settle(state, candles, slot, now, enforceProtection = true) {
   const trade = state.trades.at(-1);
   if (!trade || trade.result !== "PENDENTE" || slot < trade.expiresAt) return;
   const candle = candles.find(v => v[0] + 300 === trade.expiresAt);
@@ -112,9 +117,9 @@ function settle(state, candles, slot, now) {
     if (slot - trade.expiresAt >= 86400) {
       trade.result = "SEM DADOS";
       trade.settledAt = now;
-      throw Error("Preço de expiração indisponível para " + trade.id);
+      return "Preço de expiração indisponível para " + trade.id;
     }
-    throw Error("Aguardando preço da expiração de " + trade.id);
+    return "Aguardando preço da expiração de " + trade.id;
   }
 
   trade.exitPrice = candle[4];
@@ -128,10 +133,72 @@ function settle(state, candles, slot, now) {
   trade.balance = state.balance;
   state.peak = Math.max(state.peak, state.balance);
   state.drawdown = Math.max(state.drawdown, state.peak - state.balance);
+  if (!enforceProtection) return;
   if (trade.result === "WIN") state.streak = 0;
   if (trade.result === "LOSS") state.streak++;
   if (INITIAL - state.balance >= 3000) state.blocked = "Queda de R$30 desde a banca inicial";
   else if (state.streak >= 3) state.blocked = "Três perdas consecutivas";
+}
+
+function labsFor(state) {
+  return state.expirationLabsV242 ??= Object.fromEntries(EXPIRATIONS.map(minutes => [
+    minutes, {minutes, phase: PHASE, balance: INITIAL, peak: INITIAL, drawdown: 0, trades: []}
+  ]));
+}
+
+function wilson(wins, decided, z) {
+  const p = wins / decided;
+  const zz = z * z;
+  const denominator = 1 + zz / decided;
+  const center = (p + zz / (2 * decided)) / denominator;
+  const margin = z * Math.sqrt(p * (1 - p) / decided + zz / (4 * decided ** 2)) / denominator;
+  return [Math.max(0, center - margin), Math.min(1, center + margin)];
+}
+
+function labStats(lab, percent) {
+  const performance = metrics(lab);
+  const lower = performance.decided >= MIN_DECIDED
+    ? wilson(performance.wins, performance.decided, SELECTION_Z)[0] : null;
+  const breakEven = 100 / (100 + percent);
+  return {
+    minutes: lab.minutes, samples: lab.trades.length, ...performance,
+    balance: lab.balance, drawdown: lab.drawdown,
+    returnRate: (lab.balance - INITIAL) / INITIAL,
+    selectionLowerBound: lower, breakEven,
+    eligible: lower !== null && lower > breakEven && performance.operationalPnl > 0
+  };
+}
+
+function available(account, day) {
+  const last = account.trades.at(-1);
+  return last?.day !== day && last?.result !== "PENDENTE";
+}
+
+async function sampleEntry(prices, clock, event, slot, day, hour, direction, lastClose, percent) {
+  const quote = await prices.quote();
+  const entryPrice = Number(quote.price);
+  const quoteAt = Date.parse(quote.time) / 1000;
+  const observedAtMs = clock();
+  const observedAt = Math.floor(observedAtMs / 1000);
+  const validUntil = slot + MAX_SIGNAL_AGE;
+  if (!(entryPrice > 0) || !Number.isFinite(entryPrice) ||
+      !(quoteAt >= slot && quoteAt <= observedAt + 1 && observedAt - quoteAt <= 30) ||
+      observedAtMs > validUntil * 1000) throw Error("Sinal descartado: cotação fora da janela válida");
+  return {
+    day, strategy: STRATEGY, source: SOURCE, phase: PHASE, entryHour: hour,
+    direction, stake: STAKE, payout: percent, decisionAt: slot,
+    decisionClose: lastClose, entryPrice, quoteAt, observedAt, validUntil,
+    signalLatencyMs: Math.max(0, observedAtMs - event.scheduledTime),
+    quoteLatencyMs: Math.max(0, Math.round(observedAtMs - quoteAt * 1000)),
+    result: "PENDENTE"
+  };
+}
+
+function entryFor(entry, scope, minutes) {
+  return {
+    ...entry, id: PHASE + ":" + scope + ":M" + minutes + ":" + entry.day,
+    expirationMinutes: minutes, expiresAt: entry.decisionAt + minutes * 60
+  };
 }
 
 export async function runV24(event, env, decide, prices = market, clock = Date.now) {
@@ -153,40 +220,48 @@ export async function runV24(event, env, decide, prices = market, clock = Date.n
   state.lastRun = now();
   try {
     const candles = candlesThrough(await prices.candles(), slot);
-    settle(state, candles, slot, now());
+    const labs = Object.values(labsFor(state));
+    const settlementErrors = [
+      settle(state, candles, slot, now()),
+      ...labs.map(lab => settle(lab, candles, slot, now(), false))
+    ].filter(Boolean);
     state.checks++;
     bucket.checks++;
-    state.validationV241.checksByHour[hour]++;
+    state.validationV242.checksByHour[hour]++;
+    if (settlementErrors.length) throw Error(settlementErrors.join("; "));
+
     const day = DAY.format(new Date(slot * 1000));
-    const last = state.trades.at(-1);
-    if (!state.blocked && last?.day !== day && last?.result !== "PENDENTE") {
+    const candidates = labs.filter(lab => available(lab, day));
+    // All horizons compare the same prospective entry whenever possible.
+    if (candidates.length === EXPIRATIONS.length) {
       const direction = decide(candles, slot);
       if (direction === 1 || direction === -1) {
+        if (clock() > (slot + MAX_SIGNAL_AGE) * 1000) {
+          throw Error("Sinal descartado: execução atrasada");
+        }
         const percent = payout(env);
-        const quote = await prices.quote();
-        const entryPrice = Number(quote.price);
-        const quoteAt = Date.parse(quote.time) / 1000;
-        const observedAtMs = clock();
-        const observedAt = Math.floor(observedAtMs / 1000);
-        if (!(entryPrice > 0) || !Number.isFinite(entryPrice) ||
-            !(quoteAt >= slot && quoteAt <= observedAt + 1 && observedAt - quoteAt <= 30) ||
-            observedAt - slot > 120) throw Error("Cotação de entrada fora da janela");
-        state.trades.push({
-          id: PHASE + ":" + STRATEGY + ":" + day, day, strategy: STRATEGY, source: SOURCE,
-          phase: PHASE, entryHour: hour,
-          direction, stake: STAKE, payout: percent, decisionAt: slot,
-          decisionClose: candles.at(-1)[4], entryPrice, quoteAt, observedAt,
-          signalLatencyMs: Math.max(0, observedAtMs - event.scheduledTime),
-          quoteLatencyMs: Math.max(0, Math.round(observedAtMs - quoteAt * 1000)),
-          expiresAt: slot + 900, result: "PENDENTE"
-        });
-        bucket.signals++;
+        const selected = !state.blocked && available(state, day)
+          ? labs.map(lab => labStats(lab, percent)).filter(stats => stats.eligible)
+            .sort((a, b) => b.selectionLowerBound - a.selectionLowerBound ||
+              b.decided - a.decided || a.minutes - b.minutes)[0]
+          : null;
+        const entry = await sampleEntry(prices, clock, event, slot, day, hour, direction,
+          candles.at(-1)[4], percent);
+        for (const lab of candidates) lab.trades.push(entryFor(entry, "lab", lab.minutes));
+        if (selected) {
+          state.trades.push({...entryFor(entry, "principal", selected.minutes), evidence: {
+            decided: selected.decided, wins: selected.wins, losses: selected.losses,
+            lowerBound: selected.selectionLowerBound, breakEven: selected.breakEven,
+            labPnl: selected.operationalPnl, evaluatedAt: entry.observedAt
+          }});
+          bucket.signals++;
+        }
       }
     }
   } catch (error) {
     state.failureCount++;
     bucket.failures++;
-    state.validationV241.failuresByHour[hour]++;
+    state.validationV242.failuresByHour[hour]++;
     state.failures.push({slot, observedAt: now(), message: String(error.message).slice(0, 240)});
     console.warn("Falha de coleta V24", error.message);
   }
@@ -202,23 +277,21 @@ function metrics(state) {
   const decided = wins + losses;
   const settled = decided + ties;
   const rate = decided ? wins / decided : 0;
-  const z2 = 1.96 ** 2;
-  const center = decided ? (rate + z2 / (2 * decided)) / (1 + z2 / decided) : 0;
-  const margin = decided ? 1.96 * Math.sqrt((rate * (1 - rate) + z2 / (4 * decided)) / decided) /
-    (1 + z2 / decided) : 0;
+
   return {
     wins, losses, ties, decided, minimumSample: 30,
     operationalPnl: state.balance - INITIAL,
     observedWinRate: decided >= 30 ? rate : null,
-    wilson95: decided >= 30 ? [Math.max(0, center-margin), Math.min(1, center+margin)] : null,
+    wilson95: decided >= 30 ? wilson(wins, decided, 1.96) : null,
     observedExpectancy: settled ? (state.balance - INITIAL) / settled : null
   };
 }
 
 export async function statusV24(env) {
   const state = applyCapitalAdjustment(await env.AUDIT.get(KEY, "json") || initialState());
+  const expirationComparison = Object.values(labsFor(state)).map(lab => labStats(lab, payout(env)));
   return Response.json({
-    ...state, metrics: metrics(state), validation: phaseStats(state),
+    ...state, metrics: metrics(state), validation: phaseStats(state), expirationComparison,
     strategy: STRATEGY, mode: "SIMULADO",
     initialBalance: INITIAL, originalInitialBalance: ORIGINAL_INITIAL, stake: STAKE, payout: payout(env)
   }, {headers: {

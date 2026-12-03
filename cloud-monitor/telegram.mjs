@@ -103,24 +103,24 @@ export async function notifyTelegram(state, env, now = Math.floor(Date.now() / 1
   if (!Number.isSafeInteger(recipient?.chatId) || recipient.chatId <= 0) return;
 
   const balance = "\nBanca simulada: " + cash(state.balance);
-  const send = (id, text, occurredAt) => sendOnce(env, recipient, id, "GMONEY V24 · SIMULAÇÃO\n" + text + balance, now, request, occurredAt);
+  const send = (id, text, occurredAt) => sendOnce(env, recipient, id, "GMONEY V24.2 · SIMULAÇÃO\n" + text + balance, now, request, occurredAt);
   await send("welcome", "Teste de integração: este chat privado foi confirmado.", recipient.pairedAt);
 
-  const validation = state.validationV241;
+  const validation = state.validationV242;
   if (validation) {
     const boundary = Math.floor(now / 3600) * 3600;
     const start = validation.startedAt;
     const firstHour = Math.floor(start / 3600) * 3600;
     const protections = "\nProteção: " + (state.blocked || "sem bloqueio");
     if (boundary === firstHour && now - start <= 420) {
-      await send("v24.1:startup", "Relatório de funcionamento · início da fase 24 horas" +
+      await send("v24.2:startup", "Relatório de funcionamento · início da validação M5, M10 e M15" +
         "\nInício da validação (Brasília): " + localTime(start) + protections, start);
     }
     if (now - boundary <= 420 && boundary > start &&
         boundary > recipient.pairedAt) {
       const previousHour = boundary - 3600;
       const bucket = validation.recentHours[previousHour] ?? {checks: 0, failures: 0, signals: 0};
-      await send("v24.1:hour:" + boundary,
+      await send("v24.2:hour:" + boundary,
         "Relatório de funcionamento · última hora (Brasília)" +
         "\nPeríodo: " + localTime(Math.max(start, previousHour)) + " a " + localTime(boundary) +
         "\nVerificações: " + bucket.checks + " · Falhas: " + bucket.failures +
@@ -132,11 +132,14 @@ export async function notifyTelegram(state, env, now = Math.floor(Date.now() / 1
   if (!trade) return;
   const fresh = time => Number.isFinite(time) && now - time >= 0 && now - time <= 120;
   const direction = trade.direction === 1 ? "CALL" : "PUT";
-  const details = "BTC/USD · " + direction + " (Brasília)\nEntrada: " + localTime(trade.observedAt) +
-    "\nExpiração: " + localTime(trade.expiresAt);
+  const expiration = trade.expirationMinutes ?? 15;
+  const details = "BTC/USD · " + direction + " · M" + expiration + " (Brasília)\nEntrada: " +
+    localTime(trade.observedAt) + "\nExpiração: " + localTime(trade.expiresAt);
   if (trade.result === "PENDENTE" && fresh(trade.observedAt) &&
-      trade.observedAt >= recipient.pairedAt && now < trade.expiresAt) {
-    await send(trade.id + ":signal", "Sinal simulado\n" + details, trade.observedAt);
+      trade.observedAt >= recipient.pairedAt && now < trade.expiresAt &&
+      Math.max(now, Math.floor(Date.now() / 1000)) <= (trade.validUntil ?? Infinity)) {
+    const validity = trade.validUntil ? "\nVálido até: " + localTime(trade.validUntil) : "";
+    await send(trade.id + ":signal", "Sinal simulado\n" + details + validity, trade.observedAt);
   }
   if (["WIN", "LOSS", "EMPATE"].includes(trade.result) && fresh(trade.settledAt) &&
       trade.settledAt >= recipient.pairedAt && now - trade.expiresAt <= 420) {

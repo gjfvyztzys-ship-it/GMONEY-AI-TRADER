@@ -119,9 +119,9 @@ const start=c.at(-1)[0]+300;
 for(const x of state.rows){if(x.result!=="PENDENTE")continue;const entry=c.find(v=>v[0]===x.start),exit=c.find(v=>v[0]===x.start+600);if(entry&&exit){x.entry=entry[3];x.exit=exit[4];const sign=Math.sign(x.exit-x.entry);x.result=!sign?"EMPATE":sign===(x.dir==="CALL"?1:-1)?"WIN":"LOSS";}else if(now>x.start+86400)x.result="SEM DADOS";}
 if(start>state.last&&now-start<=120){
 const gap=state.last?Math.max(0,(start-state.last)/300-1):null;
-const dir=evaluateSignal(c);
-state.checks.push({start,observed:now,gap,signal:dir,phase:"V24.1"});
-if(dir&&!state.rows.some(x=>day(x.start)===day(start)))state.rows.push({start,observed:now,dir:dir===1?"CALL":"PUT",result:"PENDENTE",phase:"V24.1"});
+const dir=now-start<=45?evaluateSignal(c):0;
+state.checks.push({start,observed:now,gap,signal:dir,phase:"V24.2"});
+if(dir&&!state.rows.some(x=>day(x.start)===day(start)))state.rows.push({start,observed:now,dir:dir===1?"CALL":"PUT",result:"PENDENTE",phase:"V24.2"});
 state.last=start;
 }
 state.checks=state.checks.slice(-26000);state.lastRun=now;
