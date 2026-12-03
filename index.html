@@ -493,5 +493,126 @@ btn.disabled=false;
 };
 });
 </script>
+<script>
+window.addEventListener("DOMContentLoaded",()=>{
+const card=document.createElement("div");
+card.className="card";
+card.innerHTML=`
+<h2>Laboratorio de estrategias V8</h2>
+<p>Comparacao estatistica de indicadores</p>
+<button id="labV8">Testar estrategias</button>
+<p id="outV8" style="white-space:pre-line"></p>
+<small>Pesquisa experimental com dados Coinbase. Sem sinais de entrada.</small>
+`;
+document.querySelector("header").after(card);
+document.querySelector("header p").textContent="AI TRADER | V8.0";
+
+const media=a=>a.reduce((s,x)=>s+x,0)/a.length;
+
+function ema(a,n){
+return a.reduce((s,x)=>s+(x-s)*2/(n+1),a[0]);
+}
+
+function rsi(a){
+let g=0,l=0;
+for(let i=a.length-14;i<a.length;i++){
+let d=a[i]-a[i-1];
+g+=Math.max(d,0);
+l+=Math.max(-d,0);
+}
+return g+l?100*g/(g+l):50;
+}
+
+document.getElementById("labV8").onclick=async()=>{
+const btn=document.getElementById("labV8");
+const out=document.getElementById("outV8");
+btn.disabled=true;
+out.textContent="Testando estrategias...";
+let rel=[];
+try{
+for(const ativo of ["BTC-USD","ETH-USD","SOL-USD"]){
+try{
+const r=await fetch("https://api.exchange.coinbase.com/products/"+ativo+"/candles?granularity=300");
+if(!r.ok)throw Error();
+const raw=await r.json();
+const now=Date.now()/1000;
+const c=raw.filter(x=>x[0]+300<=now).sort((a,b)=>a[0]-b[0]);
+if(c.length<150)throw Error();
+
+let corte=Math.floor(c.length*0.6);
+let linhas=[ativo];
+
+for(const h of [1,2,3]){
+let stats=[
+{n:"Medias",w:0,l:0,e:0},
+{n:"RSI + MACD",w:0,l:0,e:0},
+{n:"Confluencia",w:0,l:0,e:0}
+];
+
+for(let i=Math.max(60,corte);i+h<c.length;i+=h){
+let j=c.slice(i-59,i+h+1);
+if(j.some((x,k)=>k>0&&x[0]-j[k-1][0]!==300))continue;
+let hist=c.slice(i-59,i+1);
+let p=hist.map(x=>x[4]);
+if(p.some(x=>!Number.isFinite(x)||x<=0))continue;
+let fast=ema(p,12);
+let slow=ema(p,26);
+let trend=Math.sign(fast-slow);
+let rs=rsi(p);
+let mac=[];
+for(let k=26;k<=p.length;k++){
+let q=p.slice(0,k);
+mac.push(ema(q,12)-ema(q,26));
+}
+let m=mac.at(-1);
+let signal=ema(mac,9);
+let momentum=Math.sign(m-signal);
+let vol=media(hist.slice(-14).map(x=>(x[2]-x[1])/x[4]*100));
+let sup=Math.min(...hist.slice(-20).map(x=>x[1]));
+let res=Math.max(...hist.slice(-20).map(x=>x[2]));
+let pos=(p.at(-1)-sup)/(res-sup||1);
+
+let d1=trend;
+let d2=rs>50&&rs<70&&momentum>0?1:
+rs<50&&rs>30&&momentum<0?-1:0;
+let d3=trend===d2&&vol>=0.1&&vol<=1&&
+((trend>0&&pos<0.85)||(trend<0&&pos>0.15))?trend:0;
+
+let real=Math.sign(c[i+h][4]-c[i][4]);
+
+[d1,d2,d3].forEach((d,k)=>{
+if(!d)return;
+if(!real)stats[k].e++;
+else if(d===real)stats[k].w++;
+else stats[k].l++;
+});
+}
+
+linhas.push("\nPeriodo: "+h*5+" minutos");
+for(const s of stats){
+let n=s.w+s.l;
+let taxa=n?100*s.w/n:0;
+let saldo=s.w*8.5-s.l*10;
+linhas.push(s.n+
+"\nTestes: "+n+
+" | Empates: "+s.e+
+"\nAcertos: "+(n?taxa.toFixed(2)+"%":"--")+
+"\nSaldo simulado: R$ "+saldo.toFixed(2)+
+"\n"+(n<100?"AMOSTRA INSUFICIENTE":"REVISAR ESTATISTICA"));
+}
+}
+rel.push(linhas.join("\n"));
+}catch(e){
+rel.push(ativo+"\nDados indisponiveis");
+}
+}
+out.textContent=rel.join("\n\n")+
+"\n\nTeste nos 40% finais dos dados. Regras fixas. Payout hipotetico de 85%. Empates sem perda. Nao validado para Pocket Option.";
+}finally{
+btn.disabled=false;
+}
+};
+});
+</script>
 </body>
 </html>
