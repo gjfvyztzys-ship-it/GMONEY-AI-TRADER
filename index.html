@@ -614,5 +614,112 @@ btn.disabled=false;
 };
 });
 </script>
+
+<script>
+window.addEventListener("DOMContentLoaded",()=>{
+const card=document.createElement("div");
+card.className="card";
+card.innerHTML=`
+<h2>GMONEY V9.0</h2>
+<p>Laboratorio de validacao avancada</p>
+<p>Historico: 90 dias | BTC, ETH e SOL</p>
+<button id="gmV9">Executar validacao</button>
+<pre id="gmV9out" style="white-space:pre-wrap"></pre>
+<small>Simulacao historica. Sem ordens reais.</small>
+`;
+document.body.appendChild(card);
+const btn=document.getElementById("gmV9");
+const out=document.getElementById("gmV9out");
+
+async function historico(ativo){
+const fim=Math.floor(Date.now()/300000)*300000;
+const inicio=fim-90*86400000;
+const mapa=new Map();
+for(let t=inicio;t<fim;t+=300*300000){
+const end=Math.min(t+300*300000,fim);
+const url="https://api.exchange.coinbase.com/products/"+ativo+"-USD/candles?granularity=300&start="+new Date(t).toISOString()+"&end="+new Date(end).toISOString();
+const r=await fetch(url);
+if(!r.ok)throw Error("Falha HTTP "+r.status);
+const dados=await r.json();
+for(const c of dados){
+if(c[0]*1000>=inicio&&c[0]*1000<fim)
+mapa.set(c[0],c);
+}
+out.textContent=ativo+": "+mapa.size+" velas carregadas";
+await new Promise(r=>setTimeout(r,350));
+}
+return [...mapa.values()].sort((a,b)=>a[0]-b[0]);
+}
+
+function ema(p,n){
+let e=p[0];
+return p.map(v=>e=e+(v-e)*2/(n+1));
+}
+
+function rsi(p){
+let g=0,l=0;
+return p.map((v,i)=>{
+if(!i)return 50;
+let d=v-p[i-1];
+g=(g*13+Math.max(d,0))/14;
+l=(l*13+Math.max(-d,0))/14;
+return g+l===0?50:100*g/(g+l);
+});
+}
+
+function testar(c,ativo,h){
+const p=c.map(x=>x[4]);
+const a=ema(p,12),b=ema(p,26);
+const m=a.map((v,i)=>v-b[i]);
+const s=ema(m,9),r=rsi(p);
+let w=0,l=0,e=0,seq=0,max=0;
+for(let i=Math.max(100,Math.floor(p.length*.6));i+h<p.length;i++){
+if(c[i+h][0]-c[i][0]!==h*300)continue;
+let d=r[i]<40&&m[i]>s[i]?1:
+r[i]>60&&m[i]<s[i]?-1:0;
+if(!d)continue;
+let real=Math.sign(p[i+h]-p[i]);
+if(!real)e++;
+else if(real===d){w++;seq=0;}
+else{l++;seq++;max=Math.max(max,seq);}
+i+=h-1;
+}
+let n=w+l;
+return {ativo,min:h*5,n,w,l,e,max,
+taxa:n?100*w/n:0,
+saldo:w*8.5-l*10};
+}
+
+btn.onclick=async()=>{
+btn.disabled=true;
+let ranking=[],erros=[];
+try{
+for(const ativo of ["BTC","ETH","SOL"]){
+try{
+const c=await historico(ativo);
+for(const h of [1,2,3])
+ranking.push(testar(c,ativo,h));
+}catch(e){erros.push(ativo+": "+e.message);}
+}
+ranking.sort((a,b)=>b.taxa-a.taxa);
+out.textContent=ranking.map(x=>
+x.ativo+" | "+x.min+" minutos"+
+"\nRSI + MACD"+
+"\nTestes: "+x.n+
+"\nAcertos: "+x.taxa.toFixed(2)+"%"+
+"\nVitorias: "+x.w+" | Perdas: "+x.l+
+"\nEmpates: "+x.e+
+"\nPerdas consecutivas: "+x.max+
+"\nSaldo simulado: R$ "+x.saldo.toFixed(2)+
+"\n"+(x.n<1000?"AMOSTRA LIMITADA":"REVISAR ROBUSTEZ")
+).join("\n\n")+"\n\n"+erros.join("\n")+
+"\n\nTeste nos 40% finais do historico."+
+"\nEntrada R$10 | Payout hipotetico 85%."+
+"\nResultados Coinbase, nao Pocket Option.";
+}finally{btn.disabled=false;}
+};
+});
+</script>
+
 </body>
 </html>
