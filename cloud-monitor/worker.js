@@ -1,3 +1,4 @@
+import { cyclePrices } from "./markets.mjs";
 import { notifyTelegram } from "./telegram.mjs";
 import { runV24, statusV24 } from "./v24.mjs";
 
@@ -16,7 +17,6 @@ const mac=e12.map((v,i)=>v-e26[i]);
 const sig=ema(mac,9);
 let g=0,l=0,tr=0,plus=0,minus=0,adx=0;
 let soma=0,sq=0,vol=0;
-const sinais=[];
 
 for(let i=0;i<c.length;i++){
 const v=p[i];
@@ -58,21 +58,24 @@ const dp=Math.sqrt(Math.max(0,sq/20-media**2));
 const forte=i>=20&&c[i][5]>vol/20*1.3;
 vol+=c[i][5];
 if(i>=20)vol-=c[i-20][5];
+if(i!==c.length-1)continue;
 
 const t=e12[i]>e26[i]&&v>e50[i]?1:
 e12[i]<e26[i]&&v<e50[i]?-1:0;
 
 const m=mac[i]>sig[i]?1:-1;
 
-const prev=c.slice(Math.max(0,i-20),i);
-const hi=Math.max(...prev.map(q=>q[2])),lo=Math.min(...prev.map(q=>q[1]));
+let hi=-Infinity,lo=Infinity;
+for(let j=Math.max(0,i-20);j<i;j++){
+hi=Math.max(hi,c[j][2]);
+lo=Math.min(lo,c[j][1]);
+}
 const cross=i>0?(e12[i]>e26[i]&&e12[i-1]<=e26[i-1]?1:e12[i]<e26[i]&&e12[i-1]>=e26[i-1]?-1:0):0;
-sinais.push({
+return {
 r,media,dp,adx,atr:tr/v,
 t,m,forte,v,hi,lo,cross,fast:e12[i],slow:e26[i],long:e150[i],prev:p[i-1]
-});
+};
 }
-return sinais;
 }
 
 function sinal(x,k,f){
@@ -104,14 +107,21 @@ return 0;
 
 const day=t=>Math.floor((t-10800)/86400);
 export function evaluateSignal(candles) {
-  return sinal(indicadores(candles).at(-1), 4, .0005);
+  return sinal(indicadores(candles), 4, .0005);
 }
 
-async function collect(env){
+function evaluateOpportunity(candles) {
+  const sample = indicadores(candles);
+  const direction = sinal(sample, 4, .0005);
+  if (direction) return {direction};
+  if (sample.atr < .0005 || sample.atr > .008) return {direction:0, reason:"ATR_FORA_DA_FAIXA"};
+  if (sample.adx >= 25) return {direction:0, reason:"ADX_FORA_DA_FAIXA"};
+  return {direction:0, reason:"SEM_REVERSÃO_BOLLINGER_RSI"};
+}
+
+async function collect(env,prices){
 const now=Math.floor(Date.now()/1000);
-const response=await fetch("https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=300");
-if(!response.ok)throw Error("Coinbase HTTP "+response.status);
-const raw=await response.json();
+const raw=await prices.candles("BTC/USD");
 const c=raw.filter(v=>Array.isArray(v)&&v.length===6&&v.every(Number.isFinite)&&v[0]+300<=now).sort((a,b)=>a[0]-b[0]);
 if(c.length<151||c.some((v,i)=>i&&v[0]-c[i-1][0]!==300))throw Error("Historico incompleto");
 const state=await env.AUDIT.get("state","json")||{rows:[],checks:[],last:0};
@@ -120,8 +130,8 @@ for(const x of state.rows){if(x.result!=="PENDENTE")continue;const entry=c.find(
 if(start>state.last&&now-start<=120){
 const gap=state.last?Math.max(0,(start-state.last)/300-1):null;
 const dir=now-start<=45?evaluateSignal(c):0;
-state.checks.push({start,observed:now,gap,signal:dir,phase:"V24.2"});
-if(dir&&!state.rows.some(x=>day(x.start)===day(start)))state.rows.push({start,observed:now,dir:dir===1?"CALL":"PUT",result:"PENDENTE",phase:"V24.2"});
+state.checks.push({start,observed:now,gap,signal:dir,phase:"V24.3"});
+if(dir&&!state.rows.some(x=>day(x.start)===day(start)))state.rows.push({start,observed:now,dir:dir===1?"CALL":"PUT",result:"PENDENTE",phase:"V24.3"});
 state.last=start;
 }
 state.checks=state.checks.slice(-26000);state.lastRun=now;
@@ -129,9 +139,10 @@ await env.AUDIT.put("state",JSON.stringify(state));
 }
 export default {
 async scheduled(event,env,ctx){
+  const prices = cyclePrices();
   ctx.waitUntil(Promise.all([
-    collect(env),
-    runV24(event, env, evaluateSignal).then(state => state && notifyTelegram(state, env))
+    collect(env, prices),
+    runV24(event, env, evaluateOpportunity, prices).then(state => state && notifyTelegram(state, env))
   ]));
 },
 async fetch(request,env){const url=new URL(request.url);if(request.method==="GET"&&url.pathname==="/v24/status")return statusV24(env);if(request.method!=="GET"||url.pathname!=="/status")return new Response("Not found",{status:404});const state=await env.AUDIT.get("state","json")||{rows:[],checks:[],lastRun:null};return Response.json(state,{headers:{"Access-Control-Allow-Origin":"https://gmoney-ai-trader.pages.dev","Cache-Control":"no-store"}});}

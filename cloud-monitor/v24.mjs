@@ -1,31 +1,19 @@
+import { markets, cyclePrices, forexWeeklySession } from "./markets.mjs";
+
 const KEY = "v24:state";
 const ORIGINAL_INITIAL = 30000;
 const INITIAL = 30700;
 const CAPITAL_ADJUSTMENT_ID = "v24-capital-307";
 const CAPITAL_ADJUSTMENT_AT = 1796323886;
 const STAKE = 1000;
-const PHASE = "V24.2";
+const PHASE = "V24.3";
 const EXPIRATIONS = [5, 10, 15];
 const MAX_SIGNAL_AGE = 45;
 const MIN_DECIDED = 30;
-// One-sided nominal 95% family coverage for three comparisons.
-const SELECTION_Z = 2.128045234;
+// One-sided nominal 95% family coverage for 30 registered comparisons.
+const SELECTION_Z = 2.935199469;
 const STRATEGY = "v24.1-btc-reversao-lateral-rsi";
-const SOURCE = "Coinbase Exchange BTC-USD";
 const DAY = new Intl.DateTimeFormat("sv-SE", {timeZone: "America/Sao_Paulo"});
-const BASE = "https://api.exchange.coinbase.com/products/BTC-USD";
-
-async function marketJson(path) {
-  const response = await fetch(BASE + path, {signal: AbortSignal.timeout(8000)});
-  if (!response.ok) throw Error("Coinbase HTTP " + response.status);
-  return response.json();
-}
-
-// Read-only market adapter. Prices are denominated in USD.
-const market = {
-  candles: () => marketJson("/candles?granularity=300"),
-  quote: () => marketJson("/ticker")
-};
 
 function initialState() {
   return {
@@ -41,7 +29,7 @@ const hourFormat = new Intl.DateTimeFormat("pt-BR", {
 const localHour = seconds => Number(hourFormat.format(new Date(seconds * 1000)));
 
 function phaseBucket(state, slot) {
-  const validation = state.validationV242 ??= {
+  const validation = state.validationV243 ??= {
     phase: PHASE, startedAt: slot,
     checksByHour: Array(24).fill(0), failuresByHour: Array(24).fill(0), recentHours: {}
   };
@@ -53,7 +41,7 @@ function phaseBucket(state, slot) {
 }
 
 function phaseStats(state) {
-  const phase = state.validationV242;
+  const phase = state.validationV243;
   const hours = Array.from({length: 24}, (_, hour) => ({
     hour, checks: phase?.checksByHour[hour] ?? 0,
     failures: phase?.failuresByHour[hour] ?? 0,
@@ -141,10 +129,21 @@ function settle(state, candles, slot, now, enforceProtection = true) {
 }
 
 function labsFor(state) {
-  return state.expirationLabsV242 ??= Object.fromEntries(EXPIRATIONS.map(minutes => [
-    minutes, {minutes, phase: PHASE, balance: INITIAL, peak: INITIAL, drawdown: 0, trades: []}
-  ]));
+  return state.multiAssetLabsV243 ??= Object.fromEntries(markets.flatMap(market =>
+    EXPIRATIONS.map(minutes => [market.asset + ":M" + minutes, {
+      asset: market.asset, minutes, phase: PHASE,
+      balance: INITIAL, peak: INITIAL, drawdown: 0, trades: []
+    }])
+  ));
 }
+
+function rejection(state, slot, asset, reason) {
+  const audit = state.rejectionsV243 ??= {totals: {}, recent: []};
+  const counts = audit.totals[asset] ??= {};
+  counts[reason] = (counts[reason] ?? 0) + 1;
+  audit.recent.push({slot, asset, reason});
+}
+
 
 function wilson(wins, decided, z) {
   const p = wins / decided;
@@ -161,7 +160,7 @@ function labStats(lab, percent) {
     ? wilson(performance.wins, performance.decided, SELECTION_Z)[0] : null;
   const breakEven = 100 / (100 + percent);
   return {
-    minutes: lab.minutes, samples: lab.trades.length, ...performance,
+    asset: lab.asset, minutes: lab.minutes, samples: lab.trades.length, ...performance,
     balance: lab.balance, drawdown: lab.drawdown,
     returnRate: (lab.balance - INITIAL) / INITIAL,
     selectionLowerBound: lower, breakEven,
@@ -174,8 +173,8 @@ function available(account, day) {
   return last?.day !== day && last?.result !== "PENDENTE";
 }
 
-async function sampleEntry(prices, clock, event, slot, day, hour, direction, lastClose, percent) {
-  const quote = await prices.quote();
+async function sampleEntry(prices, market, clock, event, slot, day, hour, direction, lastClose, percent) {
+  const quote = await prices.quote(market.asset);
   const entryPrice = Number(quote.price);
   const quoteAt = Date.parse(quote.time) / 1000;
   const observedAtMs = clock();
@@ -185,7 +184,7 @@ async function sampleEntry(prices, clock, event, slot, day, hour, direction, las
       !(quoteAt >= slot && quoteAt <= observedAt + 1 && observedAt - quoteAt <= 30) ||
       observedAtMs > validUntil * 1000) throw Error("Sinal descartado: cotação fora da janela válida");
   return {
-    day, strategy: STRATEGY, source: SOURCE, phase: PHASE, entryHour: hour,
+    day, asset:market.asset, strategy: STRATEGY, source: market.source, phase: PHASE, entryHour: hour,
     direction, stake: STAKE, payout: percent, decisionAt: slot,
     decisionClose: lastClose, entryPrice, quoteAt, observedAt, validUntil,
     signalLatencyMs: Math.max(0, observedAtMs - event.scheduledTime),
@@ -196,12 +195,12 @@ async function sampleEntry(prices, clock, event, slot, day, hour, direction, las
 
 function entryFor(entry, scope, minutes) {
   return {
-    ...entry, id: PHASE + ":" + scope + ":M" + minutes + ":" + entry.day,
+    ...entry, id: PHASE + ":" + scope + ":" + entry.asset + ":M" + minutes + ":" + entry.day,
     expirationMinutes: minutes, expiresAt: entry.decisionAt + minutes * 60
   };
 }
 
-export async function runV24(event, env, decide, prices = market, clock = Date.now) {
+export async function runV24(event, env, decide, prices = cyclePrices(), clock = Date.now) {
   const slot = Math.floor(event.scheduledTime / 300000) * 300;
   const now = () => Math.floor(clock() / 1000);
   if (!Number.isFinite(slot) || now() < slot || now() - slot > 120) return;
@@ -218,53 +217,110 @@ export async function runV24(event, env, decide, prices = market, clock = Date.n
   }
   state.lastSlot = slot;
   state.lastRun = now();
-  try {
-    const candles = candlesThrough(await prices.candles(), slot);
-    const labs = Object.values(labsFor(state));
-    const settlementErrors = [
-      settle(state, candles, slot, now()),
-      ...labs.map(lab => settle(lab, candles, slot, now(), false))
-    ].filter(Boolean);
+  const day = DAY.format(new Date(slot * 1000));
+  const labs = labsFor(state);
+  const percent = payout(env);
+  const accountTrade = state.trades.at(-1);
+  const openPrimaryAsset = accountTrade?.result === "PENDENTE" ? accountTrade.asset ?? "BTC/USD" : null;
+
+  const forexOpen = forexWeeklySession(slot);
+  const sourceStatus = state.sourcesV243 ??= {};
+  const evaluations = await Promise.all(markets.map(async market => {
+    const {asset} = market;
+    if (market.kind === "FOREX_CONVENCIONAL" && !forexOpen) {
+      rejection(state, slot, asset, "MERCADO_FECHADO");
+      return null;
+    }
+    if (!market.active || market.otc) {
+      rejection(state, slot, asset, "FONTE_GRATUITA_NÃO_VERIFICADA");
+      return null;
+    }
+    const assetLabs = EXPIRATIONS.map(minutes => labs[asset + ":M" + minutes]);
+    const source = sourceStatus[asset] ??= {checks: 0, failures: 0, lastValidCandles: null};
+    source.lastChecked = slot;
+    try {
+      const candles = candlesThrough(await prices.candles(asset), slot);
+      source.checks++;
+      source.lastValidCandles = slot;
+      const problems = [
+        openPrimaryAsset === asset ? settle(state, candles, slot, now()) : null,
+        ...assetLabs.map(lab => settle(lab, candles, slot, now(), false))
+      ].filter(Boolean);
+      if (problems.length) {
+        rejection(state, slot, asset, "LIQUIDAÇÃO_INDISPONÍVEL");
+        return {checked:true, error:problems.join("; "), asset};
+      }
+      if (!assetLabs.every(lab => available(lab, day))) {
+        rejection(state, slot, asset, "LIMITE_DIÁRIO_LAB_OU_PENDÊNCIA");
+        return {checked:true};
+      }
+      const output = decide(candles, slot);
+      const direction = typeof output === "number" ? output : output.direction;
+      if (direction !== 1 && direction !== -1) {
+        rejection(state, slot, asset, output.reason ?? "FILTROS_TÉCNICOS");
+        return {checked:true};
+      }
+      if (clock() > (slot + MAX_SIGNAL_AGE) * 1000) {
+        rejection(state, slot, asset, "SINAL_ATRASADO");
+        return {checked:true};
+      }
+
+      const eligible = assetLabs.map(lab => labStats(lab, percent)).filter(stats => stats.eligible);
+      if (!eligible.length) rejection(state, slot, asset, "EVIDÊNCIA_INSUFICIENTE");
+      let entry;
+      try {
+        entry = await sampleEntry(prices, market, clock, event, slot, day, hour, direction,
+          candles.at(-1)[4], percent);
+      } catch (error) {
+        rejection(state, slot, asset, "COTAÇÃO_DE_ENTRADA_INVÁLIDA");
+        return {checked:true, error:error.message, asset};
+      }
+      for (const lab of assetLabs) lab.trades.push(entryFor(entry, "lab", lab.minutes));
+      return {checked:true, entry, eligible};
+    } catch (error) {
+      source.failures++;
+      rejection(state, slot, asset, "VELAS_INCOMPLETAS_OU_FONTE_INDISPONÍVEL");
+      return {asset, error:error.message};
+    }
+  }));
+
+  if (evaluations.some(result => result?.checked)) {
     state.checks++;
     bucket.checks++;
-    state.validationV242.checksByHour[hour]++;
-    if (settlementErrors.length) throw Error(settlementErrors.join("; "));
-
-    const day = DAY.format(new Date(slot * 1000));
-    const candidates = labs.filter(lab => available(lab, day));
-    // All horizons compare the same prospective entry whenever possible.
-    if (candidates.length === EXPIRATIONS.length) {
-      const direction = decide(candles, slot);
-      if (direction === 1 || direction === -1) {
-        if (clock() > (slot + MAX_SIGNAL_AGE) * 1000) {
-          throw Error("Sinal descartado: execução atrasada");
-        }
-        const percent = payout(env);
-        const selected = !state.blocked && available(state, day)
-          ? labs.map(lab => labStats(lab, percent)).filter(stats => stats.eligible)
-            .sort((a, b) => b.selectionLowerBound - a.selectionLowerBound ||
-              b.decided - a.decided || a.minutes - b.minutes)[0]
-          : null;
-        const entry = await sampleEntry(prices, clock, event, slot, day, hour, direction,
-          candles.at(-1)[4], percent);
-        for (const lab of candidates) lab.trades.push(entryFor(entry, "lab", lab.minutes));
-        if (selected) {
-          state.trades.push({...entryFor(entry, "principal", selected.minutes), evidence: {
-            decided: selected.decided, wins: selected.wins, losses: selected.losses,
-            lowerBound: selected.selectionLowerBound, breakEven: selected.breakEven,
-            labPnl: selected.operationalPnl, evaluatedAt: entry.observedAt
-          }});
-          bucket.signals++;
-        }
-      }
-    }
-  } catch (error) {
+    state.validationV243.checksByHour[hour]++;
+  }
+  const errors = evaluations.filter(result => result?.error);
+  if (errors.length) {
     state.failureCount++;
     bucket.failures++;
-    state.validationV242.failuresByHour[hour]++;
-    state.failures.push({slot, observedAt: now(), message: String(error.message).slice(0, 240)});
-    console.warn("Falha de coleta V24", error.message);
+    state.validationV243.failuresByHour[hour]++;
+    state.failures.push({slot, observedAt:now(), message:errors.map(e => e.asset + ": " + e.error).join("; ").slice(0,240)});
   }
+  const opportunities = evaluations.flatMap(result => result?.entry && clock() <= result.entry.validUntil * 1000
+    ? result.eligible.map(evidence => ({entry:result.entry, evidence})) : []);
+  opportunities.sort((a, b) =>
+    b.evidence.selectionLowerBound - a.evidence.selectionLowerBound ||
+    b.evidence.returnRate - a.evidence.returnRate ||
+    a.evidence.drawdown - b.evidence.drawdown ||
+    b.evidence.decided - a.evidence.decided ||
+    a.evidence.asset.localeCompare(b.evidence.asset) || a.evidence.minutes - b.evidence.minutes
+  );
+  const primaryAvailable = !state.blocked && available(state, day);
+  for (const asset of new Set(opportunities.map(item => item.entry.asset))) {
+    if (!primaryAvailable) rejection(state, slot, asset, state.blocked ? "BANCA_BLOQUEADA" : "LIMITE_GLOBAL_OU_PENDÊNCIA");
+    else if (asset !== opportunities[0].entry.asset) rejection(state, slot, asset, "CLASSIFICAÇÃO_INFERIOR");
+  }
+  if (primaryAvailable && opportunities.length) {
+    const {entry, evidence} = opportunities[0];
+    state.trades.push({...entryFor(entry, "principal", evidence.minutes), evidence: {
+      decided:evidence.decided, wins:evidence.wins, losses:evidence.losses,
+      lowerBound:evidence.selectionLowerBound, breakEven:evidence.breakEven,
+      labPnl:evidence.operationalPnl, labReturn:evidence.returnRate,
+      labDrawdown:evidence.drawdown, evaluatedAt:now()
+    }});
+    bucket.signals++;
+  }
+  state.rejectionsV243.recent = state.rejectionsV243.recent.slice(-240);
   state.failures = state.failures.slice(-500);
   await env.AUDIT.put(KEY, JSON.stringify(state));
   return state;
@@ -291,7 +347,7 @@ export async function statusV24(env) {
   const state = applyCapitalAdjustment(await env.AUDIT.get(KEY, "json") || initialState());
   const expirationComparison = Object.values(labsFor(state)).map(lab => labStats(lab, payout(env)));
   return Response.json({
-    ...state, metrics: metrics(state), validation: phaseStats(state), expirationComparison,
+    ...state, metrics: metrics(state), validation: phaseStats(state), expirationComparison, marketCoverage: markets,
     strategy: STRATEGY, mode: "SIMULADO",
     initialBalance: INITIAL, originalInitialBalance: ORIGINAL_INITIAL, stake: STAKE, payout: payout(env)
   }, {headers: {

@@ -4630,7 +4630,7 @@ window.addEventListener("DOMContentLoaded", () => {
       .v24 th,.v24 td {padding:.4rem;border-bottom:1px solid #26382e;white-space:nowrap}
       .v24 th:first-child {text-align:left}
     </style>
-    <h2>GMONEY AI TRADER V24.2</h2>
+    <h2>GMONEY AI TRADER V24.3 MULTIATIVOS</h2>
     <p>Automação inteligente e proteção de capital · Simulação</p>
     <p id="v24status" role="status">Conectando ao Worker…</p>
     <p id="v24rules"></p>
@@ -4649,17 +4649,22 @@ window.addEventListener("DOMContentLoaded", () => {
       <ul id="v24failures"></ul>
     </details>
     <h3>Laboratórios por expiração</h3>
-    <p>Experimentos simulados com uma amostra diária por expiração. A seleção da banca principal exige 30 resultados decididos, lucro acumulado e limite inferior acima do ponto de equilíbrio.</p>
+    <p>Experimentos com uma amostra diária por ativo e expiração. Cotações convencionais para simulação, sem equivalência de preços ou liquidação verificada com a Pocket Option. A seleção da banca principal exige 30 resultados decididos, lucro acumulado e limite inferior acima do ponto de equilíbrio.</p>
     <div class="hourly-scroll">
-      <table aria-label="Comparação de M5, M10 e M15">
-        <thead><tr><th scope="col">Modo</th><th scope="col">Amostras</th>
+      <table aria-label="Comparação de M5, M10 e M15 por ativo">
+        <thead><tr><th scope="col">Ativo / modo</th><th scope="col">Amostras</th>
           <th scope="col">Decididas</th><th scope="col">Acertos</th><th scope="col">Rentabilidade</th>
           <th scope="col">Drawdown</th><th scope="col">Seleção</th></tr></thead>
         <tbody id="v242labs"></tbody>
       </table>
     </div>
     <details>
-      <summary>Desempenho por horário · V24.2</summary>
+      <summary>Fontes e motivos de rejeição</summary>
+      <ul id="v243sources"></ul>
+      <ul id="v243reject"></ul>
+    </details>
+    <details>
+      <summary>Desempenho por horário · V24.3</summary>
       <p id="v241phase"></p>
       <div class="hourly-scroll">
         <table aria-label="Desempenho por hora de Brasília">
@@ -4672,7 +4677,7 @@ window.addEventListener("DOMContentLoaded", () => {
     </details>
     <button id="v24export" disabled>Exportar auditoria V24 (JSON)</button>`;
   const header = document.querySelector("header");
-  header.querySelector("p").textContent = "AI TRADER | V24.2";
+  header.querySelector("p").textContent = "AI TRADER | V24.3";
   header.after(panel);
   const get = id => panel.querySelector("#" + id);
   const status = get("v24status");
@@ -4701,14 +4706,21 @@ window.addEventListener("DOMContentLoaded", () => {
   function render(s) {
     const m = s.metrics;
     const phase = s.validation;
+    const coverage = new Map((s.marketCoverage ?? []).map(market => [market.asset, market]));
+    list("v243sources", [...coverage.values()], market =>
+      market.asset + " · " + (market.active ? market.source : "Sem fonte gratuita verificada · sinais desativados"));
+    list("v243reject", (s.rejectionsV243?.recent ?? []).slice(-20).reverse(), row =>
+      date(row.slot) + " · " + row.asset + " · " + row.reason.replaceAll("_", " ").toLowerCase());
+
     get("v242labs").replaceChildren(...(s.expirationComparison ?? []).map(lab => {
       const tr = document.createElement("tr");
       const mode = document.createElement("th");
       mode.scope = "row";
-      mode.textContent = "M" + lab.minutes;
+      mode.textContent = (lab.asset ? lab.asset + " · " : "") + "M" + lab.minutes;
       tr.append(mode);
       const rate = lab.observedWinRate === null ? "Amostra insuficiente" : percent(lab.observedWinRate);
-      const selection = lab.eligible ? "Elegível" : "Em validação";
+      const selection = coverage.get(lab.asset)?.active === false ? "Fonte indisponível" :
+        lab.eligible ? "Elegível" : "Em validação";
       for (const value of [lab.samples,lab.decided,rate,percent(lab.returnRate),money(lab.drawdown),selection]) {
         const cell = document.createElement("td");
         cell.textContent = value;
@@ -4717,8 +4729,8 @@ window.addEventListener("DOMContentLoaded", () => {
       return tr;
     }));
     get("v241phase").textContent = phase?.startedAt
-      ? "Validação V24.2 desde " + date(phase.startedAt) + " (Brasília). Resultados agrupados pela hora de entrada."
-      : "Aguardando a primeira coleta da V24.2.";
+      ? "Validação V24.3 desde " + date(phase.startedAt) + " (Brasília). Resultados agrupados pela hora de entrada."
+      : "Aguardando a primeira coleta da V24.3.";
     get("v241hours").replaceChildren(...(phase?.hours ?? []).map(row => {
       const tr = document.createElement("tr");
       const hour = document.createElement("th");
@@ -4772,7 +4784,7 @@ window.addEventListener("DOMContentLoaded", () => {
     chart.querySelector("circle").setAttribute("cx",points.at(-1)[0]);
     chart.querySelector("circle").setAttribute("cy",points.at(-1)[1]);
     list("v24trades", s.trades.slice(-10).reverse(), t =>
-      `${t.direction === 1 ? "CALL" : "PUT"} · M${t.expirationMinutes ?? 15} · entrada ${date(t.observedAt)} a ${price(t.entryPrice)} · expiração ${date(t.expiresAt)}` +
+      `${t.asset ?? "BTC/USD"} · ${t.direction === 1 ? "CALL" : "PUT"} · M${t.expirationMinutes ?? 15} · entrada ${date(t.observedAt)} a ${price(t.entryPrice)} · expiração ${date(t.expiresAt)}` +
       (t.exitPrice === undefined ? "" : ` a ${price(t.exitPrice)}`) + ` · ${t.result}` +
       (Number.isFinite(t.signalLatencyMs) ? ` · Latência do sinal: ${(t.signalLatencyMs / 1000).toFixed(1)} s` : ""));
     list("v24failures", s.failures.slice(-10).reverse(), f => `${date(f.observedAt)} · ${f.message}`);

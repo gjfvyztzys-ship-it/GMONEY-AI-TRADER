@@ -13,10 +13,10 @@ const entryPrice="100";
 let quoteCount=0, afterQuote=null;
 const tick=(slot,{dir=1,age=6}={})=>{
  let now=slot*1000+age*1000;
- return runV24({scheduledTime:slot*1000},env,()=>dir,{
-  candles: async()=>Array.from({length:160},(_,i)=>{
+ return runV24({scheduledTime:slot*1000},env,c=>c.at(-1)[5]===1?dir:0,{
+  candles: async asset=>Array.from({length:160},(_,i)=>{
    const closeAt=slot-i*300, close=closes.get(closeAt)??100;
-   return [closeAt-300,90,110,100,close,1];
+   return [closeAt-300,90,110,100,asset==="BTC/USD"?close:99,asset==="BTC/USD"?1:2];
   }),
   quote:async()=>{
    quoteCount++;
@@ -28,7 +28,7 @@ const tick=(slot,{dir=1,age=6}={})=>{
 await tick(S);
 a.equal(quoteCount,1);
 a.equal(state.trades.length,0);
-const labs=()=>[5,10,15].map(m=>state.expirationLabsV242[m]);
+const labs=()=>[5,10,15].map(m=>state.multiAssetLabsV243["BTC/USD:M"+m]);
 a.deepEqual(labs().map(l=>l.trades[0].expiresAt-S),[300,600,900]);
 a.ok(labs().every(l=>l.trades[0].validUntil===S+45));
 await tick(S);
@@ -41,9 +41,9 @@ await tick(S+900);
 a.deepEqual(labs().map(l=>l.trades[0].result),["WIN","LOSS","EMPATE"]);
 a.deepEqual(labs().map(l=>l.balance),[31500,29700,30700]);
 let report=await status();
-a.deepEqual(report.expirationComparison.map(l=>l.drawdown),[0,1000,0]);
-a.deepEqual(report.expirationComparison.map(l=>l.decided),[1,1,0]);
-a.deepEqual(report.expirationComparison.map(l=>l.samples),[1,1,1]);
+a.deepEqual(report.expirationComparison.filter(l=>l.asset==="BTC/USD").map(l=>l.drawdown),[0,1000,0]);
+a.deepEqual(report.expirationComparison.filter(l=>l.asset==="BTC/USD").map(l=>l.decided),[1,1,0]);
+a.deepEqual(report.expirationComparison.filter(l=>l.asset==="BTC/USD").map(l=>l.samples),[1,1,1]);
 a.ok(report.expirationComparison.every(l=>!l.eligible&&l.observedWinRate===null));
 a.equal(quoteCount,1);
 
@@ -52,7 +52,8 @@ a.equal(quoteCount,1);
 afterQuote=46;
 await tick(S+D+300);
 a.equal(quoteCount,2);
-a.equal(state.failureCount,2);
+a.equal(state.failureCount,1);
+a.equal(state.rejectionsV243.totals["BTC/USD"].SINAL_ATRASADO,1);
 a.ok(labs().every(l=>l.trades.length===1));
 afterQuote=null;
 
@@ -63,7 +64,7 @@ for(const [index,lab] of labs().entries()){
  lab.peak=lab.balance;
 }
 report=await status();
-a.deepEqual(report.expirationComparison.map(l=>l.eligible),[false,true,true]);
+a.deepEqual(report.expirationComparison.filter(l=>l.asset==="BTC/USD").map(l=>l.eligible),[false,true,true]);
 await tick(S+2*D);
 a.equal(state.trades.length,1);
 a.equal(state.trades[0].expirationMinutes,10);

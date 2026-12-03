@@ -39,7 +39,7 @@ result=await status();
 a.equal(result.balance,30700);
 a.equal(result.metrics.operationalPnl,0);
 state={...result};
-const qualified=state.expirationLabsV242["15"];
+const qualified=state.multiAssetLabsV243["BTC/USD:M15"];
 qualified.trades=Array.from({length:30},(_,i)=>({id:"lab-"+i,day:"old",result:"WIN",pnl:800}));
 qualified.balance=54700;
 qualified.peak=54700;
