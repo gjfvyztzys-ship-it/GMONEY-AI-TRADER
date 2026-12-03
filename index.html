@@ -1,201 +1,289 @@
-
+ 
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GMONEY AI TRADER</title>
 <style>
 *{box-sizing:border-box}
-body{background:#080d0b;color:#eee;font-family:Arial;padding:16px}
-main{max-width:650px;margin:auto}
-header{text-align:center;padding:20px}
-h1{color:#d4af37;letter-spacing:4px}
+body{background:#080d0b;color:#eee;font-family:Arial;margin:0;padding:15px}
+main{max-width:700px;margin:auto}
+header{text-align:center;padding:25px}
+h1{color:#d4af37;letter-spacing:5px;font-size:36px;margin:0}
 h2{color:#d4af37;font-size:19px}
 p,small{color:#aab5ae;line-height:1.6}
 .card{background:#131c17;border:1px solid #29392e;border-radius:16px;padding:18px;margin-bottom:15px}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .value{font-size:25px;color:#46d68c;font-weight:bold}
-button,input,select{width:100%;padding:14px;border-radius:9px;margin:8px 0;font-size:16px}
-input,select{background:#090e0b;color:white;border:1px solid #405047}
+button,input,select{width:100%;padding:14px;border-radius:10px;margin:8px 0;font-size:16px}
+input,select{background:#090e0b;color:white;border:1px solid #45554a}
 button{background:#d4af37;color:black;border:0;font-weight:bold}
 button:disabled{opacity:.4}
 #status{color:#d4af37;font-weight:bold}
 #analysis{white-space:pre-line}
+canvas{width:100%;height:200px}
+label{display:block;margin-top:10px}
 </style>
 </head>
 <body>
 <main>
 <header>
 <h1>GMONEY</h1>
-<p>AI TRADER | V2.0</p>
-<small>ANALISE E DISCIPLINA OPERACIONAL</small>
+<p>AI TRADER | V3.0</p>
+<small>ANALISE QUANTITATIVA E GESTAO DE RISCO</small>
 </header>
+
 <div class="grid">
 <div class="card">Banca inicial<p class="value">R$ 300</p></div>
-<div class="card">Saldo registrado<p class="value" id="balance">R$ 300</p></div>
+<div class="card">Saldo registrado<p class="value" id="saldo">R$ 300</p></div>
 <div class="card">Limite diario<p class="value">R$ 10</p></div>
-<div class="card">Taxa de acertos<p class="value" id="rate">--</p></div>
+<div class="card">Taxa de acertos<p class="value" id="taxa">--</p></div>
 </div>
+
 <div class="card">
 <h2>Motor de analise</h2>
 <p id="status">AGUARDANDO DADOS</p>
 <label>Ativo de referencia</label>
-<select id="market">
+<select id="ativo">
 <option>BTC-USD</option>
 <option>ETH-USD</option>
 <option>SOL-USD</option>
 </select>
-<p>Fonte: Coinbase | Velas de 5 minutos</p>
-<button id="scan">Analisar mercado</button>
-<p id="analysis">Nenhuma analise realizada.</p>
-<small>Indicadores experimentais. Nao sao sinais validados da Pocket Option ou OTC.</small>
+<small>Coinbase | Velas de 5 minutos</small>
+<button id="analisar">Analisar mercado</button>
+<button id="monitor">Ativar monitoramento</button>
+<canvas id="grafico" width="600" height="250"></canvas>
+<p id="analysis">Aguardando consulta.</p>
+<small>Dados externos, nao equivalentes aos precos OTC da Pocket Option.</small>
 </div>
+
+<div class="card">
+<h2>Backtest experimental</h2>
+<p id="backtest">Analise o mercado para calcular o historico.</p>
+<small>Teste retrospectivo de direcao da proxima vela. Nao representa rentabilidade real nem previsao de acertos futuros.</small>
+</div>
+
 <div class="card">
 <h2>Projeto de 30 dias</h2>
-<p id="progress">0 de 30 operacoes</p>
-<p id="stats"></p>
+<p id="progresso"></p>
+<progress id="barra" max="30" value="0" style="width:100%"></progress>
 </div>
+
 <div class="card">
 <h2>Diario operacional</h2>
-<form id="journal">
 <label>Ativo operado</label>
-<input id="asset" placeholder="Ex.: EUR/USD" required>
+<input id="operado" placeholder="Ex.: BTC/USD">
 <label>Direcao</label>
-<select id="direction">
+<select id="direcao">
 <option>CALL</option>
 <option>PUT</option>
 </select>
 <label>Resultado</label>
-<select id="result">
-<option value="win">Vitoria</option>
-<option value="loss">Derrota</option>
-<option value="draw">Empate</option>
+<select id="resultado">
+<option>Vitoria</option>
+<option>Derrota</option>
+<option>Empate</option>
 </select>
 <label>Retorno liquido em caso de vitoria (%)</label>
-<input id="payout" type="number" min="0" max="100" step="0.01" placeholder="Ex.: 85">
-<button id="save">Registrar operacao de R$ 10</button>
-</form>
-<p id="notice"></p>
+<input id="retorno" type="number" min="0" max="100" placeholder="Ex.: 85">
+<button id="registrar">Registrar operacao de R$ 10</button>
+<p id="aviso"></p>
 </div>
+
 <div class="card">
 <h2>Historico de operacoes</h2>
-<div id="history"></div>
+<div id="historico"></div>
 </div>
+
 <div class="card">
-<h2>Regras do projeto</h2>
-<p>Uma operacao por dia, no maximo.</p>
+<h2>Disciplina operacional</h2>
+<p>Maximo de uma operacao por dia.</p>
 <p>Sem martingale.</p>
-<p>Sem aumentar entradas apos perdas.</p>
+<p>Sem recuperar perdas aumentando entradas.</p>
 <p>Priorize conta demonstrativa.</p>
-<small>Diario salvo neste navegador. Nao executa operacoes na corretora.</small>
+<small>O diario fica salvo neste navegador. O sistema nao executa operacoes na corretora. Opcoes binarias envolvem alto risco.</small>
 </div>
 </main>
+
 <script>
 const $=id=>document.getElementById(id);
+let timer=null;
+let ocupado=false;
+let diario=[];
+try{
+diario=JSON.parse(localStorage.getItem("gmoney_v3")||"[]");
+}catch(e){}
+
 function ema(a,n){
-let v=a[0],k=2/(n+1);
+let v=a[0];
+let k=2/(n+1);
 return a.map(x=>v=x*k+v*(1-k));
 }
-$("scan").onclick=async()=>{
-$("scan").disabled=true;
-$("status").textContent="CONSULTANDO MERCADO";
-$("analysis").textContent="";
-try{
-const market=$("market").value;
-const r=await fetch("https://api.exchange.coinbase.com/products/"+market+"/candles?granularity=300",{cache:"no-store"});
-if(!r.ok)throw Error();
-const data=await r.json();
-const now=Date.now()/1000;
-const c=data.filter(x=>x[0]+300<=now).sort((a,b)=>a[0]-b[0]);
-const p=c.map(x=>Number(x[4]));
-if(p.length<60||p.some(x=>!Number.isFinite(x))||now-c.at(-1)[0]>900)throw Error();
+
+function indicadores(p){
 let g=0,l=0;
 for(let i=1;i<=14;i++){
-let v=p[i]-p[i-1];
-g+=Math.max(v,0)/14;
-l+=Math.max(-v,0)/14;
+let d=p[i]-p[i-1];
+g+=Math.max(d,0)/14;
+l+=Math.max(-d,0)/14;
 }
 for(let i=15;i<p.length;i++){
-let v=p[i]-p[i-1];
-g=(g*13+Math.max(v,0))/14;
-l=(l*13+Math.max(-v,0))/14;
+let d=p[i]-p[i-1];
+g=(g*13+Math.max(d,0))/14;
+l=(l*13+Math.max(-d,0))/14;
 }
-const rsi=l===0?(g===0?50:100):100-100/(1+g/l);
-const e12=ema(p,12),e26=ema(p,26);
-const m=e12.map((v,i)=>v-e26[i]);
-const signal=ema(m,9).at(-1);
-const macd=m.at(-1);
-const e20=ema(p,20).at(-1);
-const e50=ema(p,50).at(-1);
-const trend=e20>e50?"ALTA":e20<e50?"BAIXA":"NEUTRA";
+let rsi=l===0?(g===0?50:100):100-100/(1+g/l);
+let a=ema(p,12),b=ema(p,26);
+let m=a.map((v,i)=>v-b[i]);
+let s=ema(m,9);
+return {rsi,macd:m.at(-1),signal:s.at(-1),fast:a.at(-1),slow:b.at(-1)};
+}
+
+function desenhar(p){
+let c=$("grafico"),ctx=c.getContext("2d");
+let w=c.width,h=c.height;
+ctx.clearRect(0,0,w,h);
+let min=Math.min(...p),max=Math.max(...p);
+let range=max-min||1;
+ctx.strokeStyle="#29392e";
+for(let i=1;i<5;i++){
+ctx.beginPath();
+ctx.moveTo(0,h*i/5);
+ctx.lineTo(w,h*i/5);
+ctx.stroke();
+}
+ctx.strokeStyle="#46d68c";
+ctx.lineWidth=3;
+ctx.beginPath();
+p.forEach((v,i)=>{
+let x=10+i*(w-20)/(p.length-1);
+let y=h-10-(v-min)*(h-20)/range;
+if(i===0)ctx.moveTo(x,y);
+else ctx.lineTo(x,y);
+});
+ctx.stroke();
+}
+
+function testar(p){
+let total=0,acertos=0;
+for(let i=60;i<p.length-1;i++){
+let d=indicadores(p.slice(0,i+1));
+let dir=d.fast>d.slow&&d.macd>d.signal&&d.rsi>50&&d.rsi<70?1:
+d.fast<d.slow&&d.macd<d.signal&&d.rsi<50&&d.rsi>30?-1:0;
+if(!dir)continue;
+let real=Math.sign(p[i+1]-p[i]);
+if(real===0)continue;
+total++;
+if(real===dir)acertos++;
+}
+$("backtest").textContent=total?
+"Ocorrencias historicas: "+total+
+" | Acertos direcionais: "+acertos+
+" | Taxa observada: "+(100*acertos/total).toFixed(1)+"%":
+"Nenhuma ocorrencia dentro dos filtros.";
+}
+
+async function analisar(){
+if(ocupado)return;
+ocupado=true;
+$("analisar").disabled=true;
+$("status").textContent="CONSULTANDO MERCADO";
+let ativo=$("ativo").value;
+try{
+let r=await fetch("https://api.exchange.coinbase.com/products/"+ativo+"/candles?granularity=300",{cache:"no-store"});
+if(!r.ok)throw Error();
+let data=await r.json();
+let now=Date.now()/1000;
+let c=data.filter(x=>x[0]+300<=now).sort((a,b)=>a[0]-b[0]);
+let p=c.map(x=>Number(x[4]));
+if(p.length<60||p.some(x=>!Number.isFinite(x)))throw Error();
+if(now-c.at(-1)[0]>900)throw Error();
+if(c.some((x,i)=>i>0&&x[0]-c[i-1][0]!==300))throw Error();
+let d=indicadores(p);
+let tendencia=d.fast>d.slow?"ALTA":d.fast<d.slow?"BAIXA":"NEUTRA";
 $("status").textContent="DADOS RECEBIDOS";
 $("analysis").textContent=
-"Ativo: "+market+
-"\nPreco de fechamento: $"+p.at(-1).toFixed(2)+
-"\nRSI (14): "+rsi.toFixed(2)+
-"\nMACD: "+macd.toFixed(4)+
-"\nLinha de sinal: "+signal.toFixed(4)+
-"\nTendencia: "+trend+
-"\nUltima vela: "+new Date((c.at(-1)[0]+300)*1000).toLocaleString("pt-BR")+
+"Ativo: "+ativo+
+"\nFechamento: $"+p.at(-1).toFixed(2)+
+"\nRSI: "+d.rsi.toFixed(2)+
+"\nMACD: "+d.macd.toFixed(4)+
+"\nLinha de sinal: "+d.signal.toFixed(4)+
+"\nEMA 12: "+d.fast.toFixed(2)+
+"\nEMA 26: "+d.slow.toFixed(2)+
+"\nTendencia: "+tendencia+
+"\nUltimo fechamento: "+new Date((c.at(-1)[0]+300)*1000).toLocaleString("pt-BR")+
 "\n\nAnalise experimental. Sem recomendacao de entrada.";
+desenhar(p.slice(-100));
+testar(p);
 }catch(e){
-$("status").textContent="FONTE INDISPONIVEL";
-$("analysis").textContent="Nao foi possivel obter dados validos e recentes. Tente novamente.";
+$("status").textContent="DADOS INDISPONIVEIS";
+$("analysis").textContent="Falha na consulta ou dados incompletos. Tente novamente.";
+$("backtest").textContent="Sem dados validos.";
+let c=$("grafico");
+c.getContext("2d").clearRect(0,0,c.width,c.height);
 }finally{
-$("scan").disabled=false;
+ocupado=false;
+$("analisar").disabled=false;
+}
+}
+
+$("analisar").onclick=analisar;
+$("monitor").onclick=()=>{
+if(timer){
+clearInterval(timer);
+timer=null;
+$("monitor").textContent="Ativar monitoramento";
+}else{
+analisar();
+timer=setInterval(analisar,60000);
+$("monitor").textContent="Desativar monitoramento";
 }
 };
-let records=[];
-let storageOK=true;
-try{
-records=JSON.parse(localStorage.getItem("gmoney_v2")||"[]");
-if(!Array.isArray(records))throw Error();
-}catch(e){records=[];storageOK=false;}
-const today=()=>new Date().toLocaleDateString("en-CA",{timeZone:"America/Sao_Paulo"});
-const money=n=>n.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
-function render(){
-const w=records.filter(x=>x.result==="win").length;
-const l=records.filter(x=>x.result==="loss").length;
-const d=records.length-w-l;
-const balance=300+records.reduce((s,x)=>s+x.net,0);
-$("balance").textContent=money(balance);
-$("rate").textContent=w+l?(100*w/(w+l)).toFixed(1)+"%":"--";
-$("progress").textContent=records.length+" de 30 operacoes";
-$("stats").textContent="Vitorias: "+w+" | Derrotas: "+l+" | Empates: "+d;
-$("history").replaceChildren();
-if(!records.length)$("history").textContent="Nenhuma operacao registrada.";
-records.slice().reverse().forEach(x=>{
-const p=document.createElement("p");
-p.textContent=x.date+" | "+x.asset+" | "+x.direction+" | "+money(x.net);
-$("history").append(p);
-});
-$("save").disabled=!storageOK||records.length>=30||balance<10||records.some(x=>x.date===today());
-$("notice").textContent=!storageOK?"Armazenamento indisponivel.":$("save").disabled?"Limite operacional atingido.":"";
+
+function hoje(){
+return new Date().toLocaleDateString("pt-BR");
 }
-$("journal").onsubmit=e=>{
-e.preventDefault();
-render();
-if($("save").disabled)return;
-const result=$("result").value;
-const raw=$("payout").value;
-const payout=Number(raw);
-if(result==="win"&&(!raw||!Number.isFinite(payout)||payout<0||payout>100)){
-$("notice").textContent="Informe o retorno real.";
+
+function atualizar(){
+let saldo=300+diario.reduce((s,x)=>s+x.lucro,0);
+let v=diario.filter(x=>x.resultado==="Vitoria").length;
+let d=diario.filter(x=>x.resultado==="Derrota").length;
+$("saldo").textContent=saldo.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+$("taxa").textContent=v+d?(100*v/(v+d)).toFixed(1)+"%":"--";
+$("progresso").textContent=diario.length+" de 30 operacoes registradas";
+$("barra").value=diario.length;
+$("historico").replaceChildren();
+if(!diario.length)$("historico").textContent="Nenhuma operacao registrada.";
+diario.slice().reverse().forEach(x=>{
+let p=document.createElement("p");
+p.textContent=x.data+" | "+x.ativo+" | "+x.direcao+" | "+x.resultado+" | R$ "+x.lucro.toFixed(2);
+$("historico").append(p);
+});
+$("registrar").disabled=diario.length>=30||saldo<10||diario.some(x=>x.data===hoje());
+}
+
+$("registrar").onclick=()=>{
+if($("registrar").disabled)return;
+let ativo=$("operado").value.trim();
+let resultado=$("resultado").value;
+let retorno=Number($("retorno").value);
+if(!ativo||(resultado==="Vitoria"&&(!Number.isFinite(retorno)||retorno<=0||retorno>100))){
+$("aviso").textContent="Preencha os dados corretamente.";
 return;
 }
-const asset=$("asset").value.trim();
-if(!asset)return;
-const entry={date:today(),asset,direction:$("direction").value,result,net:result==="win"?payout/10:result==="loss"?-10:0};
+let lucro=resultado==="Vitoria"?10*retorno/100:resultado==="Derrota"?-10:0;
+let novo=[...diario,{data:hoje(),ativo,direcao:$("direcao").value,resultado,lucro}];
 try{
-localStorage.setItem("gmoney_v2",JSON.stringify([...records,entry]));
-records.push(entry);
+localStorage.setItem("gmoney_v3",JSON.stringify(novo));
+diario=novo;
+$("aviso").textContent="Operacao registrada.";
+atualizar();
 }catch(e){
-storageOK=false;
+$("aviso").textContent="Nao foi possivel salvar.";
 }
-render();
 };
-render();
+atualizar();
 </script>
 </body>
 </html>
