@@ -1,8 +1,11 @@
-name = "gmoney-cloud-monitor"
+name = "gmoney-ia-worker"
 main = "worker.js"
 compatibility_date = "2026-12-03"
 [triggers]
 crons = ["*/5 * * * *"]
 [[kv_namespaces]]
 binding = "AUDIT"
-id = "REPLACE_WITH_KV_NAMESPACE_ID"
+id = "c6ad8f1b63dd4408afc10a1a5fc6105a"
+
+[vars]
+V24_PAYOUT_PERCENT = "80"

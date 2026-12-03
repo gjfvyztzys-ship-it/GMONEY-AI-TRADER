@@ -4607,5 +4607,139 @@ window.addEventListener("DOMContentLoaded", () => {
 
   consultar(workerUrl);
 });
-</script></body>
+</script>
+<script>
+window.addEventListener("DOMContentLoaded", () => {
+  const panel = document.createElement("section");
+  panel.className = "card v24";
+  panel.innerHTML = `
+    <style>
+      .v24 {background:#080d0b;border-color:#8a732d;color:#f2f4ef}
+      .v24 h2,.v24 h3 {color:#d4af37}
+      .v24 dl {display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:.75rem}
+      .v24 dl div {background:#131c17;padding:.65rem;border-radius:.5rem}
+      .v24 dt {font-size:.85rem;color:#b6c2ba}
+      .v24 dd {margin:.25rem 0;color:#65d99a;overflow-wrap:anywhere}
+      .v24 svg {width:100%;max-height:180px;background:#101713}
+      .v24 li {margin:.55rem 0;overflow-wrap:anywhere}
+    </style>
+    <h2>GMONEY AI TRADER V24</h2>
+    <p>Automação inteligente e proteção de capital · Simulação</p>
+    <p id="v24status" role="status">Conectando ao Worker…</p>
+    <p id="v24rules"></p>
+    <dl id="v24stats"></dl>
+    <h3>Curva da banca</h3>
+    <svg id="v24chart" viewBox="0 0 560 160" role="img" aria-label="Evolução da banca simulada">
+      <polyline fill="none" stroke="#65d99a" stroke-width="3"></polyline>
+      <circle r="4" fill="#d4af37"></circle>
+    </svg>
+    <details>
+      <summary>Operações simuladas recentes</summary>
+      <ul id="v24trades"></ul>
+    </details>
+    <details>
+      <summary>Falhas de coleta recentes</summary>
+      <ul id="v24failures"></ul>
+    </details>
+    <button id="v24export" disabled>Exportar auditoria V24 (JSON)</button>`;
+  document.querySelector("header").after(panel);
+  const get = id => panel.querySelector("#" + id);
+  const status = get("v24status");
+  const sync = get("v24export");
+  const money = cents => new Intl.NumberFormat("pt-BR", {
+    style:"currency", currency:"BRL"
+  }).format(cents / 100);
+  const price = value => new Intl.NumberFormat("pt-BR", {
+    style:"currency", currency:"USD"
+  }).format(value);
+  const date = seconds => new Date(seconds * 1000).toLocaleString("pt-BR", {
+    timeZone:"America/Sao_Paulo"
+  });
+  const percent = value => (value * 100).toFixed(1).replace(".", ",") + "%";
+  let data;
+  let loading = false;
+
+  function list(id, entries, label) {
+    get(id).replaceChildren(...(entries.length ? entries : ["Nenhum registro"]).map(entry => {
+      const item = document.createElement("li");
+      item.textContent = typeof entry === "string" ? entry : label(entry);
+      return item;
+    }));
+  }
+
+  function render(s) {
+    const m = s.metrics;
+    get("v24rules").textContent = `Banca inicial ${money(s.initialBalance)} · Entrada fixa ${money(s.stake)} · Payout ${s.payout}% · Até uma operação por dia`;
+    const stats = [
+      ["Última coleta (Brasília)", s.lastRun ? date(s.lastRun) : "Aguardando"],
+      ["Proteção", s.blocked || "Sem bloqueio"],
+      ["Banca atual", money(s.balance)],
+      ["Drawdown máximo", money(s.drawdown)],
+      ["Verificações", s.checks],
+      ["Falhas de coleta", s.failureCount],
+      ["Janelas de coleta sem registro", s.missedSlots],
+      ["Operações registradas", s.trades.length],
+      ["Vitórias / derrotas / empates", `${m.wins} / ${m.losses} / ${m.ties}`],
+      ["Expectativa observada por operação", m.observedExpectancy === null ? "Aguardando resultados" : money(m.observedExpectancy)],
+      ["Taxa de acertos observada", m.observedWinRate === null ? `${m.decided}/${m.minimumSample} operações decididas` : percent(m.observedWinRate)],
+      ["IC nominal de Wilson (95%)", m.wilson95 ? m.wilson95.map(percent).join(" a ") : "Amostra insuficiente"]
+    ];
+    get("v24stats").replaceChildren(...stats.map(([title,value]) => {
+      const item = document.createElement("div");
+      const dt = document.createElement("dt");
+      const dd = document.createElement("dd");
+      dt.textContent = title;
+      dd.textContent = value;
+      item.append(dt,dd);
+      return item;
+    }));
+    const balances = [s.initialBalance, ...s.trades.flatMap(t => Number.isFinite(t.balance) ? [t.balance] : [])];
+    const min = Math.min(...balances);
+    const range = Math.max(1000, Math.max(...balances) - min);
+    const points = balances.map((value,i) => [12 + 536 * i / Math.max(1, balances.length - 1),
+      140 - 120 * (value - min) / range]);
+    const chart = get("v24chart");
+    chart.querySelector("polyline").setAttribute("points",points.map(point => point.join(",")).join(" "));
+    chart.querySelector("circle").setAttribute("cx",points.at(-1)[0]);
+    chart.querySelector("circle").setAttribute("cy",points.at(-1)[1]);
+    list("v24trades", s.trades.slice(-10).reverse(), t =>
+      `${t.direction === 1 ? "CALL" : "PUT"} · entrada ${date(t.observedAt)} a ${price(t.entryPrice)} · expiração ${date(t.expiresAt)}` +
+      (t.exitPrice === undefined ? "" : ` a ${price(t.exitPrice)}`) + ` · ${t.result}`);
+    list("v24failures", s.failures.slice(-10).reverse(), f => `${date(f.observedAt)} · ${f.message}`);
+  }
+
+  async function refresh() {
+    if (loading) return;
+    loading = true;
+    try {
+      const r = await fetch("https://gmoney-ia-worker.ttg498pwp2.workers.dev/v24/status", {
+        cache:"no-store",signal:AbortSignal.timeout(10000)
+      });
+      if (!r.ok) throw Error("HTTP " + r.status);
+      const next = await r.json();
+      render(next);
+      data = next;
+      status.textContent = "Conectado ao Worker";
+      sync.disabled = false;
+    } catch (error) {
+      status.textContent = "Falha de conexão: " + error.message +
+        (data ? " · Exibindo a última resposta recebida." : "");
+    } finally {
+      loading = false;
+    }
+  }
+
+  sync.onclick = () => {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(data,null,2)], {type:"application/json"}));
+    link.download = "GMONEY-V24-AUDIT.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href),1000);
+  };
+  refresh();
+  setInterval(() => { if (!document.hidden) refresh(); }, 300000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+});
+</script>
+</body>
 </html>

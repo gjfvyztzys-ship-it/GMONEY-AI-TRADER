@@ -1,3 +1,5 @@
+import { runV24, statusV24 } from "./v24.mjs";
+
 function ema(p,n){
 let e=p[0];
 return p.map(v=>e+=(v-e)*2/(n+1));
@@ -122,6 +124,14 @@ state.checks=state.checks.slice(-26000);state.lastRun=now;
 await env.AUDIT.put("state",JSON.stringify(state));
 }
 export default {
-async scheduled(event,env,ctx){ctx.waitUntil(collect(env));},
-async fetch(request,env){const url=new URL(request.url);if(request.method!=="GET"||url.pathname!=="/status")return new Response("Not found",{status:404});const state=await env.AUDIT.get("state","json")||{rows:[],checks:[],lastRun:null};return Response.json(state,{headers:{"Access-Control-Allow-Origin":"https://gmoney-ai-trader.pages.dev","Cache-Control":"no-store"}});}
+async scheduled(event,env,ctx){
+  ctx.waitUntil(Promise.all([
+    collect(env),
+    runV24(event, env, (candles, slot) => {
+      const hour = new Date((slot - 10800) * 1000).getUTCHours();
+      return hour >= 16 ? sinal(indicadores(candles).at(-1), 4, .0005) : 0;
+    })
+  ]));
+},
+async fetch(request,env){const url=new URL(request.url);if(request.method==="GET"&&url.pathname==="/v24/status")return statusV24(env);if(request.method!=="GET"||url.pathname!=="/status")return new Response("Not found",{status:404});const state=await env.AUDIT.get("state","json")||{rows:[],checks:[],lastRun:null};return Response.json(state,{headers:{"Access-Control-Allow-Origin":"https://gmoney-ai-trader.pages.dev","Cache-Control":"no-store"}});}
 };
