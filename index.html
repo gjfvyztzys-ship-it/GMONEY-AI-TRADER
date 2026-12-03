@@ -4625,8 +4625,12 @@ window.addEventListener("DOMContentLoaded", () => {
       .v24 dd {margin:.25rem 0;color:#65d99a;overflow-wrap:anywhere}
       .v24 svg {width:100%;max-height:180px;background:#101713}
       .v24 li {margin:.55rem 0;overflow-wrap:anywhere}
+      .v24 .hourly-scroll {overflow-x:auto}
+      .v24 table {width:100%;border-collapse:collapse;text-align:right;font-variant-numeric:tabular-nums}
+      .v24 th,.v24 td {padding:.4rem;border-bottom:1px solid #26382e;white-space:nowrap}
+      .v24 th:first-child {text-align:left}
     </style>
-    <h2>GMONEY AI TRADER V24.0</h2>
+    <h2>GMONEY AI TRADER V24.1</h2>
     <p>Automação inteligente e proteção de capital · Simulação</p>
     <p id="v24status" role="status">Conectando ao Worker…</p>
     <p id="v24rules"></p>
@@ -4644,9 +4648,21 @@ window.addEventListener("DOMContentLoaded", () => {
       <summary>Falhas de coleta recentes</summary>
       <ul id="v24failures"></ul>
     </details>
+    <details>
+      <summary>Desempenho por horário · V24.1</summary>
+      <p id="v241phase"></p>
+      <div class="hourly-scroll">
+        <table aria-label="Desempenho por hora de Brasília">
+          <thead><tr><th scope="col">Hora</th><th scope="col">Verificações</th>
+            <th scope="col">Falhas</th><th scope="col">Sinais</th><th scope="col">WIN</th>
+            <th scope="col">LOSS</th><th scope="col">Empate</th><th scope="col">Resultado</th></tr></thead>
+          <tbody id="v241hours"></tbody>
+        </table>
+      </div>
+    </details>
     <button id="v24export" disabled>Exportar auditoria V24 (JSON)</button>`;
   const header = document.querySelector("header");
-  header.querySelector("p").textContent = "AI TRADER | V24.0";
+  header.querySelector("p").textContent = "AI TRADER | V24.1";
   header.after(panel);
   const get = id => panel.querySelector("#" + id);
   const status = get("v24status");
@@ -4674,6 +4690,23 @@ window.addEventListener("DOMContentLoaded", () => {
 
   function render(s) {
     const m = s.metrics;
+    const phase = s.validation;
+    get("v241phase").textContent = phase?.startedAt
+      ? "Validação V24.1 desde " + date(phase.startedAt) + " (Brasília). Resultados agrupados pela hora de entrada."
+      : "Aguardando a primeira coleta da V24.1.";
+    get("v241hours").replaceChildren(...(phase?.hours ?? []).map(row => {
+      const tr = document.createElement("tr");
+      const hour = document.createElement("th");
+      hour.scope = "row";
+      hour.textContent = String(row.hour).padStart(2,"0") + "h";
+      tr.append(hour);
+      for (const value of [row.checks,row.failures,row.signals,row.wins,row.losses,row.ties,money(row.pnl)]) {
+        const cell = document.createElement("td");
+        cell.textContent = value;
+        tr.append(cell);
+      }
+      return tr;
+    }));
     get("v24rules").textContent = `Banca inicial ${money(s.initialBalance)} · Entrada fixa ${money(s.stake)} · Payout ${s.payout}% · Até uma operação por dia`;
     const stats = [
       ["Última coleta (Brasília)", s.lastRun ? date(s.lastRun) : "Aguardando"],

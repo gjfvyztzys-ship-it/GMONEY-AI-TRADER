@@ -4,6 +4,7 @@ const INITIAL = 30700;
 const CAPITAL_ADJUSTMENT_ID = "v24-capital-307";
 const CAPITAL_ADJUSTMENT_AT = 1796323886;
 const STAKE = 1000;
+const PHASE = "V24.1";
 const STRATEGY = "v24.1-btc-reversao-lateral-rsi";
 const SOURCE = "Coinbase Exchange BTC-USD";
 const DAY = new Intl.DateTimeFormat("sv-SE", {timeZone: "America/Sao_Paulo"});
@@ -27,6 +28,43 @@ function initialState() {
     peak: ORIGINAL_INITIAL, drawdown: 0, streak: 0, blocked: null,
     checks: 0, failureCount: 0, missedSlots: 0, failures: [], trades: []
   };
+}
+
+const hourFormat = new Intl.DateTimeFormat("pt-BR", {
+  timeZone: "America/Sao_Paulo", hour: "2-digit", hourCycle: "h23"
+});
+const localHour = seconds => Number(hourFormat.format(new Date(seconds * 1000)));
+
+function phaseBucket(state, slot) {
+  const validation = state.validationV241 ??= {
+    phase: PHASE, startedAt: slot,
+    checksByHour: Array(24).fill(0), failuresByHour: Array(24).fill(0), recentHours: {}
+  };
+  const hour = Math.floor(slot / 3600) * 3600;
+  for (const key of Object.keys(validation.recentHours)) {
+    if (Number(key) < hour - 47 * 3600) delete validation.recentHours[key];
+  }
+  return validation.recentHours[hour] ??= {checks: 0, failures: 0, signals: 0};
+}
+
+function phaseStats(state) {
+  const phase = state.validationV241;
+  const hours = Array.from({length: 24}, (_, hour) => ({
+    hour, checks: phase?.checksByHour[hour] ?? 0,
+    failures: phase?.failuresByHour[hour] ?? 0,
+    signals: 0, wins: 0, losses: 0, ties: 0, pnl: 0
+  }));
+  for (const trade of state.trades) {
+    if (trade.phase !== PHASE) continue;
+    const row = hours[trade.entryHour];
+    if (!row) continue;
+    row.signals++;
+    if (trade.result === "WIN") row.wins++;
+    if (trade.result === "LOSS") row.losses++;
+    if (trade.result === "EMPATE") row.ties++;
+    row.pnl += trade.pnl ?? 0;
+  }
+  return {phase: PHASE, startedAt: phase?.startedAt ?? null, timezone: "America/Sao_Paulo", hours};
 }
 
 function applyCapitalAdjustment(state) {
@@ -103,6 +141,8 @@ export async function runV24(event, env, decide, prices = market, clock = Date.n
   const state = applyCapitalAdjustment(await env.AUDIT.get(KEY, "json") || initialState());
   if (state.lastSlot !== null && slot <= state.lastSlot) return;
 
+  const hour = localHour(slot);
+  const bucket = phaseBucket(state, slot);
   state.startedAt ??= slot;
   const missed = state.lastSlot === null ? 0 : (slot - state.lastSlot) / 300 - 1;
   if (missed > 0) {
@@ -115,6 +155,8 @@ export async function runV24(event, env, decide, prices = market, clock = Date.n
     const candles = candlesThrough(await prices.candles(), slot);
     settle(state, candles, slot, now());
     state.checks++;
+    bucket.checks++;
+    state.validationV241.checksByHour[hour]++;
     const day = DAY.format(new Date(slot * 1000));
     const last = state.trades.at(-1);
     if (!state.blocked && last?.day !== day && last?.result !== "PENDENTE") {
@@ -130,17 +172,21 @@ export async function runV24(event, env, decide, prices = market, clock = Date.n
             !(quoteAt >= slot && quoteAt <= observedAt + 1 && observedAt - quoteAt <= 30) ||
             observedAt - slot > 120) throw Error("Cotação de entrada fora da janela");
         state.trades.push({
-          id: STRATEGY + ":" + day, day, strategy: STRATEGY, source: SOURCE,
+          id: PHASE + ":" + STRATEGY + ":" + day, day, strategy: STRATEGY, source: SOURCE,
+          phase: PHASE, entryHour: hour,
           direction, stake: STAKE, payout: percent, decisionAt: slot,
           decisionClose: candles.at(-1)[4], entryPrice, quoteAt, observedAt,
           signalLatencyMs: Math.max(0, observedAtMs - event.scheduledTime),
           quoteLatencyMs: Math.max(0, Math.round(observedAtMs - quoteAt * 1000)),
           expiresAt: slot + 900, result: "PENDENTE"
         });
+        bucket.signals++;
       }
     }
   } catch (error) {
     state.failureCount++;
+    bucket.failures++;
+    state.validationV241.failuresByHour[hour]++;
     state.failures.push({slot, observedAt: now(), message: String(error.message).slice(0, 240)});
     console.warn("Falha de coleta V24", error.message);
   }
@@ -172,7 +218,8 @@ function metrics(state) {
 export async function statusV24(env) {
   const state = applyCapitalAdjustment(await env.AUDIT.get(KEY, "json") || initialState());
   return Response.json({
-    ...state, metrics: metrics(state), strategy: STRATEGY, mode: "SIMULADO",
+    ...state, metrics: metrics(state), validation: phaseStats(state),
+    strategy: STRATEGY, mode: "SIMULADO",
     initialBalance: INITIAL, originalInitialBalance: ORIGINAL_INITIAL, stake: STAKE, payout: payout(env)
   }, {headers: {
     "Access-Control-Allow-Origin": "https://gmoney-ai-trader.pages.dev",

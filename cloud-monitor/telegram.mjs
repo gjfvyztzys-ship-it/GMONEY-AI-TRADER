@@ -77,7 +77,7 @@ async function pairChat(env, now, request) {
 
 async function sendOnce(env, recipient, id, text, now, request, occurredAt) {
   const key = "v24:telegram:attempt:" + id;
-  if (await env.AUDIT.get(key)) return;
+  if (await env.AUDIT.get(key)) return false;
   const options = id === "welcome" ? {} : {expirationTtl: 172800};
   // Reserve before sending. An ambiguous Telegram response must not cause a duplicate.
   await env.AUDIT.put(key, String(now), options);
@@ -94,6 +94,7 @@ async function sendOnce(env, recipient, id, text, now, request, occurredAt) {
     apiLatencyMs: Math.max(0, completedAtMs - requestedAtMs),
     notificationLatencyMs: confirmed ? Math.max(0, completedAtMs - occurredAt * 1000) : null
   }));
+  return confirmed;
 }
 
 export async function notifyTelegram(state, env, now = Math.floor(Date.now() / 1000), request = fetch) {
@@ -104,6 +105,28 @@ export async function notifyTelegram(state, env, now = Math.floor(Date.now() / 1
   const balance = "\nBanca simulada: " + cash(state.balance);
   const send = (id, text, occurredAt) => sendOnce(env, recipient, id, "GMONEY V24 · SIMULAÇÃO\n" + text + balance, now, request, occurredAt);
   await send("welcome", "Teste de integração: este chat privado foi confirmado.", recipient.pairedAt);
+
+  const validation = state.validationV241;
+  if (validation) {
+    const boundary = Math.floor(now / 3600) * 3600;
+    const start = validation.startedAt;
+    const firstHour = Math.floor(start / 3600) * 3600;
+    const protections = "\nProteção: " + (state.blocked || "sem bloqueio");
+    if (boundary === firstHour && now - start <= 420) {
+      await send("v24.1:startup", "Relatório de funcionamento · início da fase 24 horas" +
+        "\nInício da validação (Brasília): " + localTime(start) + protections, start);
+    }
+    if (now - boundary <= 420 && boundary > start &&
+        boundary > recipient.pairedAt) {
+      const previousHour = boundary - 3600;
+      const bucket = validation.recentHours[previousHour] ?? {checks: 0, failures: 0, signals: 0};
+      await send("v24.1:hour:" + boundary,
+        "Relatório de funcionamento · última hora (Brasília)" +
+        "\nPeríodo: " + localTime(Math.max(start, previousHour)) + " a " + localTime(boundary) +
+        "\nVerificações: " + bucket.checks + " · Falhas: " + bucket.failures +
+        " · Sinais simulados: " + bucket.signals + protections, boundary);
+    }
+  }
 
   const trade = state.trades.at(-1);
   if (!trade) return;

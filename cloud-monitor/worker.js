@@ -103,6 +103,10 @@ return 0;
 
 
 const day=t=>Math.floor((t-10800)/86400);
+export function evaluateSignal(candles) {
+  return sinal(indicadores(candles).at(-1), 4, .0005);
+}
+
 async function collect(env){
 const now=Math.floor(Date.now()/1000);
 const response=await fetch("https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=300");
@@ -115,10 +119,9 @@ const start=c.at(-1)[0]+300;
 for(const x of state.rows){if(x.result!=="PENDENTE")continue;const entry=c.find(v=>v[0]===x.start),exit=c.find(v=>v[0]===x.start+600);if(entry&&exit){x.entry=entry[3];x.exit=exit[4];const sign=Math.sign(x.exit-x.entry);x.result=!sign?"EMPATE":sign===(x.dir==="CALL"?1:-1)?"WIN":"LOSS";}else if(now>x.start+86400)x.result="SEM DADOS";}
 if(start>state.last&&now-start<=120){
 const gap=state.last?Math.max(0,(start-state.last)/300-1):null;
-const hour=new Date((start-10800)*1000).getUTCHours();
-const dir=hour>=16?sinal(indicadores(c).at(-1),4,.0005):0;
-state.checks.push({start,observed:now,gap,signal:dir});
-if(dir&&!state.rows.some(x=>day(x.start)===day(start)))state.rows.push({start,observed:now,dir:dir===1?"CALL":"PUT",result:"PENDENTE"});
+const dir=evaluateSignal(c);
+state.checks.push({start,observed:now,gap,signal:dir,phase:"V24.1"});
+if(dir&&!state.rows.some(x=>day(x.start)===day(start)))state.rows.push({start,observed:now,dir:dir===1?"CALL":"PUT",result:"PENDENTE",phase:"V24.1"});
 state.last=start;
 }
 state.checks=state.checks.slice(-26000);state.lastRun=now;
@@ -128,10 +131,7 @@ export default {
 async scheduled(event,env,ctx){
   ctx.waitUntil(Promise.all([
     collect(env),
-    runV24(event, env, (candles, slot) => {
-      const hour = new Date((slot - 10800) * 1000).getUTCHours();
-      return hour >= 16 ? sinal(indicadores(candles).at(-1), 4, .0005) : 0;
-    }).then(state => state && notifyTelegram(state, env))
+    runV24(event, env, evaluateSignal).then(state => state && notifyTelegram(state, env))
   ]));
 },
 async fetch(request,env){const url=new URL(request.url);if(request.method==="GET"&&url.pathname==="/v24/status")return statusV24(env);if(request.method!=="GET"||url.pathname!=="/status")return new Response("Not found",{status:404});const state=await env.AUDIT.get("state","json")||{rows:[],checks:[],lastRun:null};return Response.json(state,{headers:{"Access-Control-Allow-Origin":"https://gmoney-ai-trader.pages.dev","Cache-Control":"no-store"}});}
