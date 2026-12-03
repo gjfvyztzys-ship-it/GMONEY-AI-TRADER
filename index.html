@@ -900,5 +900,218 @@ finally{btn.disabled=false;}
 });
 </script>
 
+<script>
+(()=>{
+const originalFetch=window.fetch.bind(window);
+const memoria=new Map();
+let hits=0,downloads=0,bytes=0;
+let painel,progresso;
+
+const banco=new Promise(resolve=>{
+try{
+const req=indexedDB.open("GMONEY_CACHE_V11",1);
+req.onupgradeneeded=()=>{
+req.result.createObjectStore("velas");
+};
+req.onsuccess=()=>resolve(req.result);
+req.onerror=()=>resolve(null);
+req.onblocked=()=>resolve(null);
+}catch(e){resolve(null);}
+});
+
+async function ler(chave){
+if(memoria.has(chave))return memoria.get(chave);
+const db=await banco;
+if(!db)return null;
+return new Promise(resolve=>{
+try{
+const req=db.transaction("velas")
+.objectStore("velas").get(chave);
+req.onsuccess=()=>resolve(req.result||null);
+req.onerror=()=>resolve(null);
+}catch(e){resolve(null);}
+});
+}
+
+async function salvar(chave,dados){
+memoria.set(chave,dados);
+const db=await banco;
+if(!db)return;
+return new Promise(resolve=>{
+try{
+const tx=db.transaction("velas","readwrite");
+tx.objectStore("velas").put(dados,chave);
+tx.oncomplete=resolve;
+tx.onerror=resolve;
+tx.onabort=resolve;
+}catch(e){resolve();}
+});
+}
+
+function atualizar(){
+if(!painel)return;
+const total=hits+downloads;
+painel.textContent=
+"Blocos reutilizados: "+hits+
+"\nBlocos baixados: "+downloads+
+"\nDados recebidos: "+(bytes/1024/1024).toFixed(2)+" MB"+
+"\nEconomia de requisicoes: "+
+(total?Math.round(100*hits/total):0)+"%";
+if(progresso)
+progresso.value=total?100*hits/total:0;
+}
+
+const pendentes=new Map();
+let ativos=0;
+const fila=[];
+
+async function limitar(fn){
+if(ativos>=3)
+await new Promise(r=>fila.push(r));
+ativos++;
+try{return await fn();}
+finally{
+ativos--;
+if(fila.length)fila.shift()();
+}
+}
+
+async function bloco(path,g,inicio){
+const chave=path+"|"+g+"|"+inicio;
+const fim=inicio+200*g;
+const agora=Math.floor(Date.now()/1000/g)*g;
+const cache=await ler(chave);
+if(cache&&cache.ate>=Math.min(fim,agora)){
+hits++;
+atualizar();
+return cache.dados;
+}
+if(pendentes.has(chave))
+return pendentes.get(chave);
+
+const tarefa=limitar(async()=>{
+const limite=Math.min(fim,agora);
+if(limite<=inicio)return [];
+const url="https://api.exchange.coinbase.com"+path+
+"?granularity="+g+
+"&start="+new Date(inicio*1000).toISOString()+
+"&end="+new Date(limite*1000).toISOString();
+
+let r;
+for(let tentativa=0;tentativa<3;tentativa++){
+r=await originalFetch(url);
+if(r.ok)break;
+if(r.status!==429&&r.status<500)break;
+await new Promise(a=>setTimeout(a,1500*(tentativa+1)));
+}
+if(!r.ok)throw Error("Coinbase HTTP "+r.status);
+const dados=await r.json();
+if(!Array.isArray(dados))
+throw Error("Dados invalidos");
+const limpos=dados.filter(c=>
+Array.isArray(c)&&c[0]>=inicio&&c[0]<limite);
+downloads++;
+bytes+=JSON.stringify(limpos).length;
+await salvar(chave,{ate:limite,dados:limpos});
+atualizar();
+return limpos;
+});
+pendentes.set(chave,tarefa);
+try{return await tarefa;}
+finally{pendentes.delete(chave);}
+}
+
+window.fetch=async function(input,options){
+if(typeof input!=="string")
+return originalFetch(input,options);
+let u;
+try{u=new URL(input,location.href);}
+catch(e){return originalFetch(input,options);}
+
+if(u.hostname!=="api.exchange.coinbase.com"||
+!u.pathname.endsWith("/candles"))
+return originalFetch(input,options);
+
+const g=Number(u.searchParams.get("granularity"));
+const ini=Date.parse(u.searchParams.get("start"))/1000;
+const fim=Date.parse(u.searchParams.get("end"))/1000;
+
+if(g!==300||!Number.isFinite(ini)||
+!Number.isFinite(fim)||fim<=ini||
+fim-ini>300*g)
+return originalFetch(input,options);
+
+const tamanho=200*g;
+const tarefas=[];
+for(let t=Math.floor(ini/tamanho)*tamanho;
+t<fim;t+=tamanho){
+tarefas.push(bloco(u.pathname,g,t));
+}
+
+const dados=(await Promise.all(tarefas))
+.flat().filter(c=>c[0]>=ini&&c[0]<fim);
+const unicos=[...new Map(
+dados.map(c=>[c[0],c])
+).values()].sort((a,b)=>b[0]-a[0]);
+
+return new Response(JSON.stringify(unicos),{
+status:200,
+headers:{"Content-Type":"application/json"}
+});
+};
+
+window.addEventListener("DOMContentLoaded",()=>{
+const header=document.querySelector("header");
+if(header){
+for(const el of header.querySelectorAll("p,h1,h2,span")){
+if(el.textContent.includes("V10.0"))
+el.textContent=el.textContent.replace("V10.0","V11.0");
+}
+}
+const card=document.createElement("div");
+card.className="card";
+card.innerHTML=`
+<h2>GMONEY V11.0</h2>
+<p>Motor de desempenho inteligente</p>
+<p>Cache historico automatico</p>
+<pre id="gm11status" style="white-space:pre-wrap"></pre>
+<progress id="gm11progress" max="100" value="0"
+style="width:100%;accent-color:#cdae49"></progress>
+<p>Percentual de blocos reutilizados</p>
+<button id="gm11clear">Limpar memoria de dados</button>
+<small>Utilize a pesquisa V10 abaixo. O cache funciona automaticamente.</small>
+`;
+if(header)header.after(card);
+else document.body.prepend(card);
+painel=document.getElementById("gm11status");
+progresso=document.getElementById("gm11progress");
+atualizar();
+
+document.getElementById("gm11clear").onclick=async()=>{
+if(ativos||pendentes.size||
+document.getElementById("gm10")?.disabled||
+document.getElementById("gmV9")?.disabled){
+alert("Aguarde o fim da pesquisa.");
+return;
+}
+if(!confirm("Apagar os dados armazenados?"))return;
+memoria.clear();
+const db=await banco;
+if(db){
+await new Promise(resolve=>{
+const tx=db.transaction("velas","readwrite");
+tx.objectStore("velas").clear();
+tx.oncomplete=resolve;
+tx.onerror=resolve;
+tx.onabort=resolve;
+});
+}
+hits=0;downloads=0;bytes=0;
+atualizar();
+};
+});
+})();
+</script>
+
 </body>
 </html>
