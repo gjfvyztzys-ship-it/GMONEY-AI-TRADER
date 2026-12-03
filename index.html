@@ -3,10 +3,174 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GMONEY AI TRADER</title>
+<style>
+*{box-sizing:border-box}
+body{background:#080d0b;color:#eee;font-family:Arial,sans-serif;margin:0;padding:18px}
+main{max-width:650px;margin:auto}
+header{text-align:center;padding:20px 0}
+h1{color:#d4af37;letter-spacing:3px;margin:0;font-size:34px}
+h2{font-size:18px;color:#d4af37}
+small,p{color:#aab5ae;line-height:1.5}
+.card{background:#131c17;border:1px solid #29392e;border-radius:16px;padding:18px;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.value{font-size:25px;font-weight:bold;color:#46d991;margin-top:10px}
+.gold{color:#d4af37}
+button,input,select{width:100%;padding:14px;border-radius:10px;font-size:16px;margin:6px 0}
+input,select{background:#090e0b;color:white;border:1px solid #39483e}
+button{background:#d4af37;color:#080808;border:0;font-weight:bold;cursor:pointer}
+button:disabled{opacity:.4}
+.progress{background:#29392e;height:9px;border-radius:8px;overflow:hidden}
+#bar{background:#d4af37;height:100%;width:0}
+.entry{padding:12px 0;border-bottom:1px solid #29392e;font-size:14px}
+.status{color:#d4af37;font-size:20px;font-weight:bold}
+label{display:block;margin-top:10px;font-size:14px}
+</style>
 </head>
-<body style="background:#080808;color:gold;text-align:center">
-<h1>GMONEY AI TRADER</h1>
-<p>Sistema de análise inteligente</p>
+<body>
+<main>
+<header>
+<h1>GMONEY</h1>
+<p>AI TRADER | V1.0</p>
+<small>GESTÃO E DISCIPLINA OPERACIONAL</small>
+</header>
+
+<div class="grid">
+<div class="card">
+<small>Banca inicial</small>
+<div class="value">R$ 300</div>
+</div>
+<div class="card">
+<small>Saldo registrado</small>
+<div class="value" id="balance">--</div>
+</div>
+<div class="card">
+<small>Limite diário</small>
+<div class="value gold">R$ 10</div>
+</div>
+<div class="card">
+<small>Taxa de acertos</small>
+<div class="value" id="rate">--</div>
+</div>
+</div>
+
+<section class="card">
+<h2>Motor de análise</h2>
+<div class="status">AGUARDANDO DADOS</div>
+<p>Conexão com mercado: pendente</p>
+<p>RSI: --</p>
+<p>MACD: --</p>
+<p>Tendência: --</p>
+<p>Não há sinais disponíveis. Motor de análise ainda não conectado.</p>
+</section>
+
+<section class="card">
+<h2>Projeto de 30 dias</h2>
+<p id="count">0/30 operações</p>
+<div class="progress"><div id="bar"></div></div>
+<p id="stats"></p>
+<p id="daily"></p>
+</section>
+
+<section class="card">
+<h2>Diário operacional</h2>
+<form id="trade">
+<label>Ativo operado</label>
+<input id="asset" placeholder="Ex.: EUR/USD" required maxlength="40">
+<label>Direção</label>
+<select id="direction">
+<option>CALL</option>
+<option>PUT</option>
+</select>
+<label>Resultado</label>
+<select id="result">
+<option value="win">Vitória</option>
+<option value="loss">Derrota</option>
+<option value="draw">Empate / devolução</option>
+</select>
+<label>Retorno líquido em caso de vitória (%)</label>
+<input id="payout" type="number" min="1" max="100" step="0.1" placeholder="Informe o retorno real">
+<button id="save">Registrar operação de R$ 10</button>
+</form>
+<p id="message" role="status"></p>
+</section>
+
+<section class="card">
+<h2>Histórico de operações</h2>
+<div id="history"></div>
+</section>
+
+<section class="card">
+<h2>Regras do projeto</h2>
+<p>Uma operação por dia, no máximo.</p>
+<p>Sem martingale.</p>
+<p>Sem aumentar a entrada após perdas.</p>
+<p>Priorize testes em conta demonstrativa.</p>
+<small>O diário é salvo neste navegador. Não executa nem bloqueia operações na corretora. Opções binárias envolvem alto risco.</small>
+</section>
+</main>
+
+<script>
+const el=id=>document.getElementById(id);
+const key="gmoney_trades_v1";
+let trades=[];
+let storageOK=true;
+try{
+trades=JSON.parse(localStorage.getItem(key)||"[]");
+if(!Array.isArray(trades))throw Error();
+}catch(e){storageOK=false;trades=[]}
+const money=n=>n.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+const today=()=>new Date().toLocaleDateString("en-CA",{timeZone:"America/Sao_Paulo"});
+function balance(){
+return 300+trades.reduce((s,t)=>s+t.profit,0);
+}
+function locked(){
+return !storageOK||trades.length>=30||balance()<10||trades.some(t=>t.date===today());
+}
+function render(){
+const wins=trades.filter(t=>t.result==="win").length;
+const losses=trades.filter(t=>t.result==="loss").length;
+el("balance").textContent=money(balance());
+el("rate").textContent=wins+losses?((wins/(wins+losses))*100).toFixed(1)+"%":"--";
+el("count").textContent=trades.length+"/30 operações";
+el("bar").style.width=Math.min(100,trades.length/30*100)+"%";
+el("stats").textContent="Vitórias: "+wins+" | Derrotas: "+losses+" | Empates: "+(trades.length-wins-losses);
+el("daily").textContent=locked()?"Registro indisponível: limite atingido ou armazenamento indisponível.":"Nenhuma operação registrada hoje.";
+el("save").disabled=locked();
+el("history").replaceChildren();
+if(!trades.length)el("history").textContent="Nenhuma operação registrada.";
+trades.slice().reverse().forEach(t=>{
+const row=document.createElement("div");
+row.className="entry";
+row.textContent=t.date+" | "+t.asset+" | "+t.direction+" | "+money(t.profit);
+row.style.color=t.profit>0?"#46d991":t.profit<0?"#ff7777":"#ddd";
+el("history").appendChild(row);
+});
+}
+el("trade").addEventListener("submit",e=>{
+e.preventDefault();
+if(locked())return;
+const result=el("result").value;
+const payout=Number(el("payout").value);
+if(result==="win"&&(!payout||payout<1||payout>100)){
+el("message").textContent="Informe o retorno percentual real.";
+return;
+}
+const profit=result==="win"?Math.round(10*payout)/100:result==="loss"?-10:0;
+const next=[...trades,{date:today(),asset:el("asset").value.trim(),direction:el("direction").value,result,profit}];
+try{
+localStorage.setItem(key,JSON.stringify(next));
+trades=next;
+el("message").textContent="Operação registrada com sucesso.";
+el("trade").reset();
+render();
+}catch(e){
+el("message").textContent="Não foi possível salvar o registro.";
+}
+});
+render();
+</script>
 </body>
 </html>
+
