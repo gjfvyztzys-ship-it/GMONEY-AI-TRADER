@@ -28,8 +28,8 @@ for(const at of ["2026-12-06T03:00:00Z","2026-12-06T07:00:00Z","2026-12-06T18:00
   assert.equal(legacy.state.rows.at(-1).phase,"V24.3");
   const updated=legacy["v24:state"];
   assert.equal(updated.trades.length,0);
-  assert.deepEqual(Object.values(updated.multiAssetLabsV243).filter(lab=>lab.trades.length).map(lab=>lab.trades[0].expirationMinutes),Array(4).fill([5,10,15]).flat());
-  for (const lab of Object.values(updated.multiAssetLabsV243).filter(lab=>lab.trades.length)) assert.equal(lab.trades[0].phase,"V24.3");
+  assert.deepEqual(Object.values(updated.experimentalV243.labs).filter(lab=>lab.pending.length).map(lab=>lab.pending[0].expirationMinutes),Array(4).fill([5,10,15]).flat());
+  for (const lab of Object.values(updated.experimentalV243.labs).filter(lab=>lab.pending.length)) assert.equal(lab.pending[0].phase,"V24.3");
   const result=await (await worker.fetch(new Request("https://unit.test/v24/status"),env)).json();
   assert.equal(result.initialBalance,30700);
   assert.equal(result.stake,1000);

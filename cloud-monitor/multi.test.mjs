@@ -15,14 +15,16 @@ assert.equal(markets.filter(m=>m.otc).length,0);
 const start=unix("2026-12-06T07:00:00Z");
 let state=null;
 let writes=0;
+const archive=new Map();
 let unavailable="XRP/USD";
 const quoteCalls=[], candleCalls=[];
-const env={AUDIT:{get:async()=>structuredClone(state),put:async(key,v)=>{
-  assert.equal(key,"v24:state");writes++;state=JSON.parse(v);
+const env={AUDIT:{get:async key=>key==="v24:state"?structuredClone(state):archive.get(key),put:async(key,v)=>{
+  if(key!=="v24:state"){archive.set(key,JSON.parse(v));return;}
+  writes++;state=JSON.parse(v);
 }}};
 const close=(asset,slot)=>asset==="ETH/USD"&&slot>start+86400?101:100;
-async function tick(slot) {
- await runV24({scheduledTime:slot*1000},env,()=>({direction:1}),{
+async function tick(slot, direction=1) {
+ await runV24({scheduledTime:slot*1000},env,()=>({direction}),{
    candles:async asset=>{
      candleCalls.push(asset);
      if(asset===unavailable)throw Error("Coinbase indisponível");
@@ -43,21 +45,19 @@ assert.equal(state.trades.length,0);
 assert.equal(state.rejectionsV243.totals["XRP/USD"].VELAS_INCOMPLETAS_OU_FONTE_INDISPONÍVEL,1);
 assert.equal(state.rejectionsV243.totals["EUR/USD"].MERCADO_FECHADO,1);
 for(const asset of ["BTC/USD","ETH/USD","SOL/USD"]) {
- const labs=Object.values(state.multiAssetLabsV243).filter(l=>l.asset===asset);
- assert.deepEqual(labs.map(l=>l.trades[0].expirationMinutes),[5,10,15]);
+ const labs=Object.values(state.experimentalV243.labs).filter(l=>l.asset===asset);
+ assert.deepEqual(labs.map(l=>l.pending[0].expirationMinutes),[5,10,15]);
 }
 await tick(start);
 assert.equal(writes,1);
-await tick(start+900);
+await tick(start+900,0);
 assert.equal(writes,2);
 
 const fund=(asset,minutes,wins,losses,drawdown,returnCents)=>{
- const lab=state.multiAssetLabsV243[asset+":M"+minutes];
- const old=lab.trades;
- lab.trades=Array.from({length:wins+losses},(_,i)=>({
-   id:asset+i,day:"old",result:i<wins?"WIN":"LOSS",pnl:i<wins?800:-1000
- }));
- if(old.length)lab.trades.push(...old);
+ const lab=state.experimentalV243.labs[asset+":M"+minutes];
+ Object.assign(lab.stats,{wins,losses,pnl:returnCents});
+ Object.assign(lab.evidence,{wins,losses,pnl:returnCents});
+ lab.samples=wins+losses;
  lab.balance=30700+returnCents;
  lab.drawdown=drawdown;
 };
@@ -72,7 +72,7 @@ assert.equal(state.trades[0].asset,"ETH/USD");
 assert.equal(state.trades[0].expirationMinutes,10);
 assert.equal(state.trades[0].evidence.decided,30);
 assert.equal(state.rejectionsV243.totals["EUR/USD"].FONTE_GRATUITA_NÃO_VERIFICADA,1);
-await tick(start+86400+600);
+await tick(start+86400+600,0);
 assert.equal(state.trades.length,1);
 assert.equal(state.trades[0].result,"WIN");
 assert.equal(state.balance,31500);

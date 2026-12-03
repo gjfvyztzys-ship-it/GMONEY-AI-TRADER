@@ -1,106 +1,68 @@
 import assert from "node:assert/strict";
 import {notifyTelegram} from "./telegram.mjs";
+import {journalKey} from "./experimental.mjs";
 
-const now = Math.floor(Date.now() / 1000);
-const decisionAt = Math.floor(now / 300) * 300;
-const prefix = "v24:telegram:";
-const recipient = 42;
-const kv = new Map([
-  [prefix + "recipient", JSON.stringify({chatId: recipient, pairedAt: now - 3600})],
-  [prefix + "attempt:welcome", "done"]
-]);
-const sent = [];
-const env = {TELEGRAM_BOT_TOKEN: "dummy", AUDIT: {
-  async get(key,type) { return type === "json" ? JSON.parse(kv.get(key) ?? "null") : kv.get(key); },
-  async put(key,value) { kv.set(key,value); }
+const now=Math.floor(Date.now()/1000), slot=Math.floor(now/300)*300;
+const prefix="v24:telegram:";
+const stores=new Map([[prefix+"recipient",JSON.stringify({chatId:42,pairedAt:now-3600})],[prefix+"attempt:welcome","done"]]);
+const sent=[];
+const env={TELEGRAM_BOT_TOKEN:"fixture",AUDIT:{
+ get:async(k,t)=>t==="json"?JSON.parse(stores.get(k)??"null"):stores.get(k),
+ put:async(k,v)=>stores.set(k,v)
 }};
-const api = async (url,options) => {
+const send=async(url,options)=>{
   assert.ok(url.endsWith("/sendMessage"));
-  const payload = JSON.parse(options.body);
-  assert.equal(payload.chat_id, recipient);
-  assert.equal(payload.protect_content, true);
-  sent.push(payload.text);
-  return Response.json({ok:true,result:{message_id:sent.length,chat:{id:recipient,type:"private"}}});
+  const p=JSON.parse(options.body);
+  assert.equal(p.chat_id,42);
+  sent.push(p.text);
+  return Response.json({ok:true,result:{message_id:sent.length,chat:{type:"private",id:42}}});
 };
-const trade = minutes => ({
-  id: "test-M" + minutes, asset:"BTC/USD", phase: "V24.3", direction: -1,
-  source:"Coinbase Exchange BTC-USD", decisionAt, observedAt:now-2,
-  expiresAt:now+minutes*60, validUntil: now+30,
-  expirationMinutes:minutes, entryPrice:12345.67, result:"PENDENTE"
+const trade=(asset,expirationMinutes, extra={})=>({
+  asset,expirationMinutes,id:asset+":M"+expirationMinutes+":"+slot,
+  direction:asset==="BTC/USD"?-1:1,decisionAt:slot,observedAt:now-2,
+  expiresAt:now+expirationMinutes*60,validUntil:now+30,
+  source:"Coinbase Exchange "+asset.replace("/","-"),entryPrice:12345.67,result:"PENDENTE",...extra
 });
-const labs = Object.fromEntries([5,10,15].map((minutes,index) => [
-  minutes,{minutes,trades:[
-    ...Array.from({length:index},()=>({result:"WIN"})),
-    trade(minutes)
-  ]}
-]));
-labs["ETH/USD:M5"]={minutes:5,trades:[{...trade(5),asset:"ETH/USD",source:"Coinbase Exchange ETH-USD",direction:1}]};
-const state = {balance:30700, trades:[], multiAssetLabsV243:labs};
-await notifyTelegram(state,env,now,api);
-await notifyTelegram(state,env,now,api);
+const btc=trade("BTC/USD",5),eth=trade("ETH/USD",10);
+const entries=[btc,eth,trade("SOL/USD",15,{validUntil:now-1})];
+const labs={"BTC/USD:M5":{samples:1},"ETH/USD:M10":{samples:2}};
+const withBatch=(batch,trades=[])=>({balance:30700,trades,experimentalV243:{labs,pendingJournal:batch}});
+const state=withBatch({slot,entries,results:[],daily:null},[eth]);
+await notifyTelegram(state,env,now,send);
+await notifyTelegram(state,env,now,send);
 assert.equal(sent.length,1);
 assert.match(sent[0],/SINAL EXPERIMENTAL — NÃO VALIDADO — SOMENTE SIMULAÇÃO/);
 assert.match(sent[0],/BTC\/USD · PUT · Coinbase Exchange BTC-USD/);
 assert.match(sent[0],/ETH\/USD · CALL · Coinbase Exchange ETH-USD/);
-assert.match(sent[0],/Identificação \(Brasília\):/);
-assert.match(sent[0],/Preço de referência: .*12\.345,67/);
-for(const [minutes,count] of [[5,1],[10,2],[15,3]]) {
-  assert.match(sent[0],new RegExp("M"+minutes+".*Expiração:.*Válido até:.*"+count+" amostras"));
-}
-// An independently validated primary entry goes into the same notice.
-const next=labs[10].trades.at(-1);
-const qualified={...state,trades:[{...next,id:"validated-main"}]};
-await notifyTelegram(qualified,env,now,api);
-assert.equal(sent.length,1);
-const groupingKey=prefix+"attempt:v24.3:labs:signal:"+decisionAt;
-kv.delete(groupingKey);
-await notifyTelegram(qualified,env,now,api);
-assert.equal(sent.length,2);
-assert.match(sent[1],/Banca principal simulada: BTC\/USD M10 selecionada/);
-// A retry never emits a second message just for the primary entry.
-await notifyTelegram(qualified,env,now,api);
-assert.equal(sent.length,2);
-assert.equal(kv.has(prefix+"attempt:validated-main:signal"),false);
+assert.ok(!sent[0].includes("SOL/USD"));
+assert.match(sent[0],/M5 · Expira.*Válido até.*1 amostras/);
+assert.match(sent[0],/Banca principal simulada: ETH\/USD M10/);
+let journal=JSON.parse(stores.get(journalKey(slot)));
+assert.equal(journal.entries.length,3);
+assert.equal(journal.alerts[0].result,"sent");
+assert.ok(journal.alerts[0].latencyMs>=0);
+assert.ok(!JSON.stringify(journal).includes("chat_id"));
 
-const settled=structuredClone(state);
-for(const [minutes,outcome,pnl] of [[5,"WIN",800],[10,"LOSS",-1000],[15,"EMPATE",0]]) {
- Object.assign(settled.multiAssetLabsV243[minutes].trades.at(-1),{
-   result:outcome, settledAt: now-1, expiresAt:now-10, pnl, exitPrice:12340
- });
-}
-await notifyTelegram(settled,env,now,api);
-await notifyTelegram(settled,env,now+1,api);
+const results=[
+ {...btc,result:"LOSS",pnl:-1000,settledAt:now-1},
+ {...eth,result:"WIN",pnl:800,settledAt:now-1},
+ {...trade("SOL/USD",15),result:"EMPATE",pnl:0,settledAt:now-1}
+];
+const daily={day:"2026-12-03",opportunities:{"BTC/USD":1},
+  signals:{"BTC/USD":3},performance:{"BTC/USD:M5":{asset:"BTC/USD",minutes:5,samples:1,wins:0,losses:1,ties:0,missing:0,pnl:-1000,maxStreak:1}},
+  latency:{count:1,sum:1500,max:1500},failures:0,rejections:{FILTROS_TÉCNICOS:6}};
+await notifyTelegram(withBatch({slot:slot+300,entries:[],results,daily}),env,now,send);
 assert.equal(sent.length,3);
-assert.match(sent[2],/Resultados dos laboratórios/);
-assert.match(sent[2],/M5 · WIN/);
-assert.match(sent[2],/M10 · LOSS/);
-assert.match(sent[2],/M15 · EMPATE/);
-
-const late=structuredClone(state);
-for(const lab of Object.values(late.multiAssetLabsV243)) {
- Object.assign(lab.trades.at(-1),{decisionAt:decisionAt+300,validUntil:now-1});
-}
-await notifyTelegram(late,env,now,api);
-assert.equal(sent.length,3);
-
-const originalClock=Date.now;
-try {
- const deadline=now+4;
- let clock=now*1000;
- Date.now=()=>clock;
- const race=structuredClone(state);
- for(const lab of Object.values(race.multiAssetLabsV243)) {
-  Object.assign(lab.trades.at(-1),{decisionAt:decisionAt+600,validUntil:deadline});
- }
- const put=env.AUDIT.put;
- env.AUDIT.put=async (key,value)=>{
-   await put(key,value);
-   if(key.includes(":attempt:v24.3:labs:signal:")) clock=(deadline+1)*1000;
- };
- await notifyTelegram(race,env,now,api);
- assert.equal(sent.length,3);
- assert.equal(JSON.parse(kv.get(prefix+"receipt:v24.3:labs:signal:"+(decisionAt+600))).result,"expired");
-} finally {
- Date.now=originalClock;
-}
-console.log("OK: alertas experimentais abaixo de 30, campos completos, agrupamento, resultados, deduplicação e expiração durante a reserva.");
+assert.match(sent[1],/BTC\/USD · M5 · LOSS/);
+assert.match(sent[1],/ETH\/USD · M10 · WIN/);
+assert.match(sent[1],/SOL\/USD · M15 · EMPATE/);
+assert.match(sent[2],/Relatório diário/);
+assert.match(sent[2],/BTC\/USD 1 \(3 modalidades\)/);
+assert.match(sent[2],/BTC\/USD M5 · 1 amostras · 0,0% \(0\/1\)/);
+assert.match(sent[2],/perdas seguidas máx. 1/);
+assert.match(sent[2],/média 1.50 s/);
+assert.match(sent[2],/filtros técnicos: 6/);
+journal=JSON.parse(stores.get(journalKey(slot+300)));
+assert.equal(journal.results[0].pnl,-1000);
+assert.equal(journal.alerts.length,2);
+console.log("OK: alertas por coleta e agregação, resultado com perdas, recibo de latência, relatório diário e deduplicação.");

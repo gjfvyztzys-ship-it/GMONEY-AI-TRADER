@@ -1,3 +1,4 @@
+import { labBook, dayBook, addExperimental, closeExperimental, beginExperimentalCycle, finishExperimentalCycle, journalKey, MAX_ARCHIVE_BYTES } from "./experimental.mjs";
 import { markets, cyclePrices, forexWeeklySession } from "./markets.mjs";
 
 const KEY = "v24:state";
@@ -97,8 +98,7 @@ function candlesThrough(raw, slot) {
   return candles;
 }
 
-function settle(state, candles, slot, now, enforceProtection = true) {
-  const trade = state.trades.at(-1);
+function settle(state, candles, slot, now, enforceProtection = true, trade = state.trades.at(-1)) {
   if (!trade || trade.result !== "PENDENTE" || slot < trade.expiresAt) return;
   const candle = candles.find(v => v[0] + 300 === trade.expiresAt);
   if (!candle) {
@@ -142,6 +142,10 @@ function rejection(state, slot, asset, reason) {
   const counts = audit.totals[asset] ??= {};
   counts[reason] = (counts[reason] ?? 0) + 1;
   audit.recent.push({slot, asset, reason});
+  if (state.experimentalV243) {
+    const daily = dayBook(state.experimentalV243, DAY.format(slot * 1000));
+    daily.rejections[reason] = (daily.rejections[reason] ?? 0) + 1;
+  }
 }
 
 
@@ -155,16 +159,24 @@ function wilson(wins, decided, z) {
 }
 
 function labStats(lab, percent) {
-  const performance = metrics(lab);
-  const lower = performance.decided >= MIN_DECIDED
-    ? wilson(performance.wins, performance.decided, SELECTION_Z)[0] : null;
+  const {wins, losses, ties, missing, pnl, streak, maxStreak} = lab.stats;
+  const decided = wins + losses;
+  const settled = decided + ties;
+  const evidenceDecided = lab.evidence.wins + lab.evidence.losses;
+  const lower = evidenceDecided >= MIN_DECIDED
+    ? wilson(lab.evidence.wins, evidenceDecided, SELECTION_Z)[0] : null;
   const breakEven = 100 / (100 + percent);
   return {
-    asset: lab.asset, minutes: lab.minutes, samples: lab.trades.length, ...performance,
-    balance: lab.balance, drawdown: lab.drawdown,
-    returnRate: (lab.balance - INITIAL) / INITIAL,
-    selectionLowerBound: lower, breakEven,
-    eligible: lower !== null && lower > breakEven && performance.operationalPnl > 0
+    asset:lab.asset, minutes:lab.minutes, samples:lab.samples,
+    wins, losses, ties, missing, decided, streak, maxStreak,
+    operationalPnl:pnl, observedWinRate:decided >= MIN_DECIDED ? wins / decided : null,
+    wilson95:decided >= MIN_DECIDED ? wilson(wins, decided, 1.96) : null,
+    observedExpectancy:settled ? pnl / settled : null,
+    evidenceDecided, evidenceWins:lab.evidence.wins, evidenceLosses:lab.evidence.losses,
+    evidencePnl:lab.evidence.pnl,
+    balance:lab.balance, drawdown:lab.drawdown, returnRate:(lab.balance - INITIAL) / INITIAL,
+    selectionLowerBound:lower, breakEven,
+    eligible:lower !== null && lower > breakEven && lab.evidence.pnl > 0
   };
 }
 
@@ -195,7 +207,7 @@ async function sampleEntry(prices, market, clock, event, slot, day, hour, direct
 
 function entryFor(entry, scope, minutes) {
   return {
-    ...entry, id: PHASE + ":" + scope + ":" + entry.asset + ":M" + minutes + ":" + entry.day,
+    ...entry, id: PHASE + ":" + scope + ":" + entry.asset + ":M" + minutes + ":" + entry.decisionAt,
     expirationMinutes: minutes, expiresAt: entry.decisionAt + minutes * 60
   };
 }
@@ -218,7 +230,10 @@ export async function runV24(event, env, decide, prices = cyclePrices(), clock =
   state.lastSlot = slot;
   state.lastRun = now();
   const day = DAY.format(new Date(slot * 1000));
-  const labs = labsFor(state);
+  const legacy = labsFor(state);
+  const book = labBook(state, legacy);
+  const labs = book.labs;
+  const batch = await beginExperimentalCycle(book, env, slot);
   const percent = payout(env);
   const accountTrade = state.trades.at(-1);
   const openPrimaryAsset = accountTrade?.result === "PENDENTE" ? accountTrade.asset ?? "BTC/USD" : null;
@@ -242,16 +257,23 @@ export async function runV24(event, env, decide, prices = cyclePrices(), clock =
       const candles = candlesThrough(await prices.candles(asset), slot);
       source.checks++;
       source.lastValidCandles = slot;
-      const problems = [
-        openPrimaryAsset === asset ? settle(state, candles, slot, now()) : null,
-        ...assetLabs.map(lab => settle(lab, candles, slot, now(), false))
-      ].filter(Boolean);
-      if (problems.length) {
-        rejection(state, slot, asset, "LIQUIDAÇÃO_INDISPONÍVEL");
-        return {checked:true, error:problems.join("; "), asset};
+      const problems = [openPrimaryAsset === asset ? settle(state, candles, slot, now()) : null];
+      for (const lab of assetLabs) {
+        const old = legacy[asset + ":M" + lab.minutes].trades.at(-1);
+        const legacyPending = old?.result === "PENDENTE" ? [old] : [];
+        for (const trade of [...legacyPending, ...lab.pending]) {
+          problems.push(settle(lab, candles, slot, now(), false, trade));
+          if (trade.result !== "PENDENTE") {
+            if (trade === old) trade.evidenceSample = true;
+            closeExperimental(book, lab, trade, batch);
+          }
+        }
+        lab.pending = lab.pending.filter(trade => trade.result === "PENDENTE");
       }
-      if (!assetLabs.every(lab => available(lab, day))) {
-        rejection(state, slot, asset, "LIMITE_DIÁRIO_LAB_OU_PENDÊNCIA");
+      const settlementErrors = problems.filter(Boolean);
+      if (settlementErrors.length) rejection(state, slot, asset, "LIQUIDAÇÃO_INDISPONÍVEL");
+      if ((book.storedBytes ?? 0) >= MAX_ARCHIVE_BYTES) {
+        rejection(state, slot, asset, "LIMITE_DE_ARQUIVO_KV");
         return {checked:true};
       }
       const output = decide(candles, slot);
@@ -275,7 +297,7 @@ export async function runV24(event, env, decide, prices = cyclePrices(), clock =
         rejection(state, slot, asset, "COTAÇÃO_DE_ENTRADA_INVÁLIDA");
         return {checked:true, error:error.message, asset};
       }
-      for (const lab of assetLabs) lab.trades.push(entryFor(entry, "lab", lab.minutes));
+      for (const lab of assetLabs) addExperimental(book, lab, entryFor(entry, "lab", lab.minutes), batch);
       return {checked:true, entry, eligible};
     } catch (error) {
       source.failures++;
@@ -302,7 +324,7 @@ export async function runV24(event, env, decide, prices = cyclePrices(), clock =
     b.evidence.selectionLowerBound - a.evidence.selectionLowerBound ||
     b.evidence.returnRate - a.evidence.returnRate ||
     a.evidence.drawdown - b.evidence.drawdown ||
-    b.evidence.decided - a.evidence.decided ||
+    b.evidence.evidenceDecided - a.evidence.evidenceDecided ||
     a.evidence.asset.localeCompare(b.evidence.asset) || a.evidence.minutes - b.evidence.minutes
   );
   const primaryAvailable = !state.blocked && available(state, day);
@@ -313,13 +335,14 @@ export async function runV24(event, env, decide, prices = cyclePrices(), clock =
   if (primaryAvailable && opportunities.length) {
     const {entry, evidence} = opportunities[0];
     state.trades.push({...entryFor(entry, "principal", evidence.minutes), evidence: {
-      decided:evidence.decided, wins:evidence.wins, losses:evidence.losses,
+      decided:evidence.evidenceDecided, wins:evidence.evidenceWins, losses:evidence.evidenceLosses,
       lowerBound:evidence.selectionLowerBound, breakEven:evidence.breakEven,
-      labPnl:evidence.operationalPnl, labReturn:evidence.returnRate,
+      labPnl:evidence.evidencePnl, labReturn:evidence.returnRate,
       labDrawdown:evidence.drawdown, evaluatedAt:now()
     }});
     bucket.signals++;
   }
+  finishExperimentalCycle(book, batch);
   state.rejectionsV243.recent = state.rejectionsV243.recent.slice(-240);
   state.failures = state.failures.slice(-500);
   await env.AUDIT.put(KEY, JSON.stringify(state));
@@ -345,13 +368,25 @@ function metrics(state) {
 
 export async function statusV24(env) {
   const state = applyCapitalAdjustment(await env.AUDIT.get(KEY, "json") || initialState());
-  const expirationComparison = Object.values(labsFor(state)).map(lab => labStats(lab, payout(env)));
+  const book = labBook(state, labsFor(state));
+  const expirationComparison = Object.values(book.labs).map(lab => labStats(lab, payout(env)));
+  const {experimentalV243, ...publicState} = state;
   return Response.json({
-    ...state, metrics: metrics(state), validation: phaseStats(state), expirationComparison, marketCoverage: markets,
+    ...publicState, metrics: metrics(state), validation: phaseStats(state), expirationComparison, marketCoverage: markets,
+    experimentalAudit: {lastJournalSlot:book.lastJournalSlot ?? null, storedBytes:book.storedBytes ?? 0},
     strategy: STRATEGY, mode: "SIMULADO",
     initialBalance: INITIAL, originalInitialBalance: ORIGINAL_INITIAL, stake: STAKE, payout: payout(env)
   }, {headers: {
     "Access-Control-Allow-Origin": "https://gmoney-ai-trader.pages.dev",
     "Cache-Control": "no-store"
+  }});
+}
+
+export async function experimentalJournal(slot, env) {
+  if (!/^\d{10}$/.test(slot) || Number(slot) % 300 !== 0) return new Response("Janela inválida", {status:400});
+  const journal = await env.AUDIT.get(journalKey(Number(slot)), "json");
+  return Response.json(journal, {status:journal ? 200 : 404, headers:{
+    "Access-Control-Allow-Origin":"https://gmoney-ai-trader.pages.dev",
+    "Cache-Control":"no-store"
   }});
 }

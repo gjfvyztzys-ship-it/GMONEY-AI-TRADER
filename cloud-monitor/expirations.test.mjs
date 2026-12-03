@@ -4,8 +4,9 @@ import {notifyTelegram} from "./telegram.mjs";
 
 const D=86400, S=Date.parse("2026-12-06T08:00:00Z")/1000;
 let state=null;
-const kv={get:async key=>key==="v24:state"?structuredClone(state):undefined,
- put:async(key,value)=>{a.equal(key,"v24:state");state=JSON.parse(value)}};
+const archive=new Map();
+const kv={get:async key=>key==="v24:state"?structuredClone(state):archive.get(key),
+ put:async(key,value)=>{if(key==="v24:state")state=JSON.parse(value);else archive.set(key,JSON.parse(value))}};
 const env={AUDIT:kv,V24_PAYOUT_PERCENT:"80"};
 const status=async()=> (await statusV24(env)).json();
 const closes=new Map();
@@ -28,17 +29,17 @@ const tick=(slot,{dir=1,age=6}={})=>{
 await tick(S);
 a.equal(quoteCount,1);
 a.equal(state.trades.length,0);
-const labs=()=>[5,10,15].map(m=>state.multiAssetLabsV243["BTC/USD:M"+m]);
-a.deepEqual(labs().map(l=>l.trades[0].expiresAt-S),[300,600,900]);
-a.ok(labs().every(l=>l.trades[0].validUntil===S+45));
+const labs=()=>[5,10,15].map(m=>state.experimentalV243.labs["BTC/USD:M"+m]);
+a.deepEqual(labs().map(l=>l.pending[0].expiresAt-S),[300,600,900]);
+a.ok(labs().every(l=>l.pending[0].validUntil===S+45));
 await tick(S);
 a.equal(quoteCount,1);
 closes.set(S+300,101);closes.set(S+600,99);closes.set(S+900,100);
-await tick(S+300);
-a.deepEqual(labs().map(l=>l.trades[0].result),["WIN","PENDENTE","PENDENTE"]);
-await tick(S+600);
-await tick(S+900);
-a.deepEqual(labs().map(l=>l.trades[0].result),["WIN","LOSS","EMPATE"]);
+await tick(S+300,{dir:0});
+a.deepEqual(labs().map(l=>l.stats.wins),[1,0,0]);
+await tick(S+600,{dir:0});
+await tick(S+900,{dir:0});
+a.deepEqual(labs().map(l=>[l.stats.wins,l.stats.losses,l.stats.ties]),[[1,0,0],[0,1,0],[0,0,1]]);
 a.deepEqual(labs().map(l=>l.balance),[31500,29700,30700]);
 let report=await status();
 a.deepEqual(report.expirationComparison.filter(l=>l.asset==="BTC/USD").map(l=>l.drawdown),[0,1000,0]);
@@ -54,12 +55,14 @@ await tick(S+D+300);
 a.equal(quoteCount,2);
 a.equal(state.failureCount,1);
 a.equal(state.rejectionsV243.totals["BTC/USD"].SINAL_ATRASADO,1);
-a.ok(labs().every(l=>l.trades.length===1));
+a.ok(labs().every(l=>l.samples===1));
 afterQuote=null;
 
 for(const [index,lab] of labs().entries()){
  const wins=[21,27,25][index];
- lab.trades=Array.from({length:30},(_,i)=>({id:"old"+i,day:"prior",result:i<wins?"WIN":"LOSS",pnl:i<wins?800:-1000}));
+ Object.assign(lab.evidence,{wins,losses:30-wins,pnl:wins*800-(30-wins)*1000});
+ Object.assign(lab.stats,lab.evidence);
+ lab.samples=30;
  lab.balance=30700+wins*800-(30-wins)*1000;
  lab.peak=lab.balance;
 }
@@ -73,12 +76,12 @@ a.equal(state.trades[0].evidence.wins,27);
 a.ok(state.trades[0].evidence.lowerBound>state.trades[0].evidence.breakEven);
 a.equal(state.trades[0].stake,1000);
 a.equal(quoteCount,3);
-await tick(S+2*D+900);
+await tick(S+2*D+900,{dir:0});
 a.equal(state.trades.length,1);
 state.blocked="Proteção vigente";
 await tick(S+3*D);
 a.equal(state.trades.length,1);
-a.deepEqual(labs().map(l=>l.trades.length),[32,32,32]);
+a.deepEqual(labs().map(l=>l.samples),[32,32,32]);
 
 const now=Math.floor(Date.now()/1000);
 const tkv=new Map([["v24:telegram:recipient",JSON.stringify({chatId:42,pairedAt:now-3600})],

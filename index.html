@@ -4649,12 +4649,12 @@ window.addEventListener("DOMContentLoaded", () => {
       <ul id="v24failures"></ul>
     </details>
     <h3>Laboratórios por expiração</h3>
-    <p>Experimentos com uma amostra diária por ativo e expiração. Cotações convencionais para simulação, sem equivalência de preços ou liquidação verificada com a Pocket Option. A seleção da banca principal exige 30 resultados decididos, lucro acumulado e limite inferior acima do ponto de equilíbrio.</p>
+    <p>Experimentos registram todos os sinais válidos. Para a banca principal, a evidência continua limitada à primeira amostra diária por ativo e expiração. Cotações convencionais para simulação, sem equivalência de preços ou liquidação verificada com a Pocket Option. A seleção da banca principal exige 30 amostras diárias decididas, lucro acumulado e limite inferior acima do ponto de equilíbrio.</p>
     <div class="hourly-scroll">
       <table aria-label="Comparação de M5, M10 e M15 por ativo">
         <thead><tr><th scope="col">Ativo / modo</th><th scope="col">Amostras</th>
           <th scope="col">Decididas</th><th scope="col">Acertos</th><th scope="col">Rentabilidade</th>
-          <th scope="col">Drawdown</th><th scope="col">Seleção</th></tr></thead>
+          <th scope="col">Drawdown</th><th scope="col">Evidência diária</th><th scope="col">Seleção</th></tr></thead>
         <tbody id="v242labs"></tbody>
       </table>
     </div>
@@ -4721,7 +4721,7 @@ window.addEventListener("DOMContentLoaded", () => {
       const rate = lab.observedWinRate === null ? "Amostra insuficiente" : percent(lab.observedWinRate);
       const selection = coverage.get(lab.asset)?.active === false ? "Fonte indisponível" :
         lab.eligible ? "Elegível" : "Em validação";
-      for (const value of [lab.samples,lab.decided,rate,percent(lab.returnRate),money(lab.drawdown),selection]) {
+      for (const value of [lab.samples,lab.decided,rate,percent(lab.returnRate),money(lab.drawdown),lab.evidenceDecided ?? 0,selection]) {
         const cell = document.createElement("td");
         cell.textContent = value;
         tr.append(cell);

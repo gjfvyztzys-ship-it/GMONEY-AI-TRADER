@@ -1,6 +1,6 @@
 import { cyclePrices } from "./markets.mjs";
 import { notifyTelegram } from "./telegram.mjs";
-import { runV24, statusV24 } from "./v24.mjs";
+import { runV24, statusV24, experimentalJournal } from "./v24.mjs";
 
 function ema(p,n){
 let e=p[0];
@@ -145,5 +145,5 @@ async scheduled(event,env,ctx){
     runV24(event, env, evaluateOpportunity, prices).then(state => state && notifyTelegram(state, env))
   ]));
 },
-async fetch(request,env){const url=new URL(request.url);if(request.method==="GET"&&url.pathname==="/v24/status")return statusV24(env);if(request.method!=="GET"||url.pathname!=="/status")return new Response("Not found",{status:404});const state=await env.AUDIT.get("state","json")||{rows:[],checks:[],lastRun:null};return Response.json(state,{headers:{"Access-Control-Allow-Origin":"https://gmoney-ai-trader.pages.dev","Cache-Control":"no-store"}});}
+async fetch(request,env){const url=new URL(request.url);if(request.method==="GET"&&url.pathname==="/v24/status")return statusV24(env);if(request.method==="GET"&&url.pathname.startsWith("/v24/experimental/audit/"))return experimentalJournal(url.pathname.split("/").at(-1),env);if(request.method!=="GET"||url.pathname!=="/status")return new Response("Not found",{status:404});const state=await env.AUDIT.get("state","json")||{rows:[],checks:[],lastRun:null};return Response.json(state,{headers:{"Access-Control-Allow-Origin":"https://gmoney-ai-trader.pages.dev","Cache-Control":"no-store"}});}
 };

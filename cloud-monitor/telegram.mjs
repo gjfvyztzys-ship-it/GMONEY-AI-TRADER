@@ -1,3 +1,5 @@
+import { journalKey } from "./experimental.mjs";
+import { markets } from "./markets.mjs";
 const PAIR = "v24:telegram:pair";
 const RECIPIENT = "v24:telegram:recipient";
 const DIAGNOSTIC = "v24:telegram:pair-status";
@@ -106,11 +108,6 @@ function fresh(now, time) {
   return Number.isFinite(time) && now - time >= 0 && now - time <= 120;
 }
 
-function sampleCount(lab) {
-  const decided = lab.trades.filter(t => t.result === "WIN" || t.result === "LOSS").length;
-  return lab.trades.length + " amostras · " + decided + " decididas";
-}
-
 function groupBy(entries, key) {
   const groups = new Map();
   for (const entry of entries) {
@@ -121,83 +118,119 @@ function groupBy(entries, key) {
   return groups;
 }
 
-async function notifyLabs(state, recipient, now, send) {
-  const labs = Object.values(state.multiAssetLabsV243 ?? {}).sort((a, b) => a.minutes - b.minutes);
-  const opportunities = [];
-  const results = [];
-  for (const lab of labs) {
-    for (const trade of lab.trades.slice(-2)) {
-      if (trade.result === "PENDENTE" && fresh(now, trade.observedAt) &&
-          trade.observedAt >= recipient.pairedAt && Number.isFinite(trade.validUntil) &&
-          now < trade.expiresAt && now <= trade.validUntil) {
-        opportunities.push({trade, lab});
-      }
-      if (["WIN", "LOSS", "EMPATE", "SEM DADOS"].includes(trade.result) &&
-          fresh(now, trade.settledAt) && trade.settledAt >= recipient.pairedAt &&
-          (trade.result === "SEM DADOS" || now - trade.expiresAt <= 420)) {
-        results.push({trade, lab});
-      }
-    }
-  }
-
-  const primary = state.trades.at(-1);
-  let primaryGrouped = false;
-  for (const [decisionAt, group] of groupBy(opportunities, item => item.trade.decisionAt)) {
-    const first = group[0].trade;
+function experimentalMessages(batch, state, recipient, now) {
+  const messages = [];
+  const labs = state.experimentalV243.labs;
+  const freshEntries = batch.entries.filter(trade => fresh(now, trade.observedAt) &&
+    trade.observedAt >= recipient.pairedAt && now <= trade.validUntil && now < trade.expiresAt);
+  const main = state.trades.at(-1);
+  const matchesMain = main?.result === "PENDENTE" && freshEntries.some(trade =>
+    trade.asset === main.asset && trade.expirationMinutes === main.expirationMinutes &&
+    trade.decisionAt === main.decisionAt);
+  if (freshEntries.length) {
     const lines = [];
-    for (const [asset, entries] of groupBy(group, item => item.trade.asset)) {
-      const reference = entries[0].trade;
-      lines.push(asset + " · " + (reference.direction === 1 ? "CALL" : "PUT") + " · " +
-        reference.source + " · Preço de referência: " + quotePrice.format(reference.entryPrice));
-      for (const {trade, lab} of entries) {
-        lines.push("M" + lab.minutes + " · Expiração: " + localTime(trade.expiresAt) +
-          " · Válido até: " + localTime(trade.validUntil) + " · " + sampleCount(lab));
+    for (const [asset, trades] of groupBy(freshEntries, t => t.asset)) {
+      const first = trades[0];
+      lines.push(asset + " · " + (first.direction === 1 ? "CALL" : "PUT") + " · " +
+        first.source + " · Ref. " + quotePrice.format(first.entryPrice));
+      for (const t of trades) {
+        const lab = labs[t.asset + ":M" + t.expirationMinutes];
+        lines.push("M" + t.expirationMinutes + " · Expira " + localTime(t.expiresAt) +
+          " · Válido até " + localTime(t.validUntil) + " · " + lab.samples + " amostras");
       }
     }
-    const primaryMatches = primary?.phase === "V24.3" && primary.result === "PENDENTE" &&
-      primary.decisionAt === decisionAt && group.some(({trade}) => trade.asset === primary.asset) &&
-      now < primary.expiresAt;
-    if (primaryMatches) {
-      primaryGrouped = true;
-      lines.push("Banca principal simulada: " + primary.asset + " M" + primary.expirationMinutes +
-        " selecionada pelo critério estatístico.");
-    }
-    const deadline = Math.min(...group.map(({trade}) => trade.validUntil));
-    await send("v24.3:labs:signal:" + decisionAt,
-      experimentalNotice + "\nIdentificação (Brasília): " + localTime(decisionAt) +
-      "\n" + lines.join("\n"), first.observedAt, deadline);
+    if (matchesMain) lines.push("Banca principal simulada: " + main.asset + " M" +
+      main.expirationMinutes + " selecionada pelo critério estatístico.");
+    messages.push({kind:"signals", occurredAt:Math.min(...freshEntries.map(t=>t.observedAt)),
+      deadline:Math.min(...freshEntries.map(t=>t.validUntil)),
+      text:experimentalNotice + "\nIdentificação (Brasília): " + localTime(batch.slot) +
+        "\n" + lines.join("\n")});
   }
+  const results = batch.results.filter(t => fresh(now,t.settledAt) && t.settledAt >= recipient.pairedAt);
+  if (results.length) {
+    messages.push({kind:"results", occurredAt:Math.min(...results.map(t=>t.settledAt)),
+      text:"Resultados dos laboratórios\n" + experimentalNotice + "\n" + results.map(t =>
+        t.asset + " · M" + t.expirationMinutes + " · " + t.result +
+        " · Expiração: " + localTime(t.expiresAt) + (Number.isFinite(t.pnl) ? " · " + cash(t.pnl) : "")
+      ).join("\n")});
+  }
+  if (batch.daily) messages.push({kind:"daily", occurredAt:batch.slot, text:dailyMessage(batch.daily)});
+  return {messages, matchesMain};
+}
 
-  for (const [id, group] of groupBy(results, ({trade}) =>
-    trade.decisionAt + ":" + Math.floor(trade.settledAt / 300))) {
-    const first = group[0].trade;
-    const lines = group.map(({trade, lab}) => {
-      const settlement = trade.result === "SEM DADOS" ? "sem preço de liquidação" :
-        "Saída: " + quotePrice.format(trade.exitPrice) + " · Resultado: " + cash(trade.pnl);
-      return trade.asset + " · M" + lab.minutes + " · " + trade.result + " · Expiração: " +
-        localTime(trade.expiresAt) + " · " + settlement + " · " + sampleCount(lab) +
-        " · " + trade.source + " · Referência: " + quotePrice.format(trade.entryPrice);
-    });
-    await send("v24.3:labs:result:" + id,
-      "Resultados dos laboratórios · somente simulação\n" +
-      experimentalNotice + "\nIdentificação (Brasília): " + localTime(first.decisionAt) +
-      "\n" + lines.join("\n"),
-      first.settledAt);
+function dailyMessage(report) {
+  const rows = markets.filter(m => m.active).flatMap(({asset}) => [5,10,15].map(minutes =>
+    report.performance[asset + ":M" + minutes] ??
+      {asset,minutes,samples:0,wins:0,losses:0,ties:0,missing:0,pnl:0,maxStreak:0}));
+  const decided = row => row.wins + row.losses;
+  const returnRate = row => row.pnl / (Math.max(1,decided(row) + row.ties) * 1000);
+  const percent = value => (value * 100).toFixed(1).replace(".",",") + "%";
+  rows.sort((a,b) => Number(decided(b) > 0) - Number(decided(a) > 0) ||
+    returnRate(b)-returnRate(a) || decided(b)-decided(a) || a.asset.localeCompare(b.asset) || a.minutes-b.minutes);
+  const signals = markets.filter(m=>m.active).map(({asset}) =>
+    asset + " " + (report.opportunities?.[asset] ?? 0) + " (" + (report.signals[asset] ?? 0) + " modalidades)").join(" · ");
+  const ranking = rows.map((row,index) => {
+    const n=decided(row);
+    const accuracy=n ? percent(row.wins/n) : "sem decididas";
+    const rate=n+row.ties ? percent(returnRate(row)) : "—";
+    return (index+1) + ". " + row.asset + " M" + row.minutes + " · " + row.samples + " amostras · " +
+      accuracy + " (" + row.wins + "/" + n + ") · " + cash(row.pnl) + " | " + rate +
+      " · perdas seguidas máx. " + row.maxStreak + " · empates " + row.ties + " · sem dados " + row.missing +
+      " · pendentes " + Math.max(0,row.samples - n - row.ties - row.missing);
+  });
+  const latency=report.latency.count
+    ? "média " + (report.latency.sum/report.latency.count/1000).toFixed(2) +
+      " s · máxima " + (report.latency.max/1000).toFixed(2) + " s · " + report.latency.count + " alertas"
+    : "sem confirmação de alertas";
+  const reasons=Object.entries(report.rejections).sort((a,b)=>b[1]-a[1])
+    .map(([reason,count])=>reason.replaceAll("_"," ").toLowerCase()+": "+count).join("; ") || "nenhuma";
+  return "Relatório diário · " + report.day + " (Brasília)\n" + experimentalNotice +
+    "\nSinais por ativo (oportunidades e modalidades): " + signals +
+    "\nLatência dos alertas: " + latency + " · sem confirmação: " + report.failures +
+    "\nRanking por retorno sobre entradas liquidadas · assertividade observada (WIN/decididas)\n" +
+    ranking.join("\n") + "\nMotivos de rejeição: " + reasons;
+}
+
+async function archiveExperimental(state, env, recipient, now, request) {
+  const batch = state.experimentalV243?.pendingJournal;
+  if (!batch) return false;
+  const key = journalKey(batch.slot);
+  const existing = await env.AUDIT.get(key, "json");
+  if (existing) return Boolean(existing.primaryGrouped);
+  const {messages, matchesMain} = recipient
+    ? experimentalMessages(batch, state, recipient, now)
+    : {messages:[], matchesMain:false};
+  const alerts = [];
+  for (const message of messages) {
+    const requestedAtMs = Date.now();
+    const result = message.deadline && requestedAtMs > message.deadline * 1000
+      ? {error:"expired"} : await api(env.TELEGRAM_BOT_TOKEN,"sendMessage",{
+        chat_id:recipient.chatId, text:"GMONEY V24.3 · SIMULAÇÃO\n" + message.text,
+        protect_content:true
+      },request);
+    const completedAtMs = Date.now();
+    const sent = Number.isSafeInteger(result.value?.message_id) &&
+      result.value?.chat?.type === "private" && result.value.chat.id === recipient.chatId;
+    alerts.push({kind:message.kind,result:sent?"sent":result.error??"unconfirmed",
+      requestedAtMs,completedAtMs,latencyMs:sent?Math.max(0,completedAtMs-message.occurredAt*1000):null});
   }
-  return primaryGrouped;
+  await env.AUDIT.put(key,JSON.stringify({...batch, primaryGrouped:matchesMain, alerts}));
+  return matchesMain;
 }
 
 export async function notifyTelegram(state, env, now = Math.floor(Date.now() / 1000), request = fetch) {
-  if (!env.TELEGRAM_BOT_TOKEN) return;
-  const recipient = await env.AUDIT.get(RECIPIENT, "json") || await pairChat(env, now, request);
-  if (!Number.isSafeInteger(recipient?.chatId) || recipient.chatId <= 0) return;
+  let recipient = null;
+  if (env.TELEGRAM_BOT_TOKEN) {
+    const candidate = await env.AUDIT.get(RECIPIENT, "json") || await pairChat(env, now, request);
+    if (Number.isSafeInteger(candidate?.chatId) && candidate.chatId > 0) recipient = candidate;
+  }
+  const primaryGrouped = await archiveExperimental(state, env, recipient, now, request);
+  if (!recipient) return;
 
   const balance = "\nBanca simulada: " + cash(state.balance);
   const send = (id, text, occurredAt, deadline) => sendOnce(env, recipient, id,
     "GMONEY V24.3 · SIMULAÇÃO\n" + text + balance, now, request, occurredAt, deadline);
   await send("welcome", "Teste de integração: este chat privado foi confirmado.", recipient.pairedAt);
-
-  const primaryGrouped = await notifyLabs(state, recipient, now, send);
 
   const validation = state.validationV243;
   if (validation) {
