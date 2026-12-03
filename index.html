@@ -433,6 +433,65 @@ botao.disabled=false;
 };
 });
 </script>
+<script>
+window.addEventListener("DOMContentLoaded",()=>{
+const card=document.createElement("div");
+card.className="card";
+card.innerHTML=`
+<h2>Validacao estatistica V7</h2>
+<p>Teste historico independente</p>
+<button id="testV7">Executar validacao</button>
+<p id="resultV7" style="white-space:pre-line"></p>
+`;
+document.querySelector("header").after(card);
+document.querySelector("header p").textContent="AI TRADER | V7.0";
 
+document.getElementById("testV7").onclick=async()=>{
+const btn=document.getElementById("testV7");
+const out=document.getElementById("resultV7");
+btn.disabled=true;
+out.textContent="Validando mercado...";
+let resultados=[];
+try{
+for(const ativo of ["BTC-USD","ETH-USD","SOL-USD"]){
+try{
+const r=await fetch("https://api.exchange.coinbase.com/products/"+ativo+"/candles?granularity=300");
+if(!r.ok)throw Error();
+const dados=await r.json();
+const now=Date.now()/1000;
+const c=dados.filter(x=>x[0]+300<=now).sort((a,b)=>a[0]-b[0]);
+if(c.length<100)throw Error();
+let total=0,acertos=0,empates=0;
+for(let i=26;i<c.length-1;i++){
+const janela=c.slice(i-26,i+2);
+if(janela.some((x,j)=>j>0&&x[0]-janela[j-1][0]!==300))continue;
+const p=c.slice(i-25,i+1).map(x=>x[4]);
+if(p.some(x=>!Number.isFinite(x)))continue;
+const media=n=>p.slice(-n).reduce((a,b)=>a+b,0)/n;
+const direcao=Math.sign(media(12)-media(26));
+if(!direcao)continue;
+const real=Math.sign(c[i+1][4]-c[i][4]);
+if(!real){empates++;continue;}
+total++;
+if(real===direcao)acertos++;
+}
+const taxa=total?100*acertos/total:0;
+resultados.push(ativo+
+"\nTestes: "+total+
+"\nAcertos: "+acertos+
+"\nEmpates: "+empates+
+"\nTaxa historica: "+(total?taxa.toFixed(2)+"%":"Indisponivel"));
+}catch(e){
+resultados.push(ativo+"\nDados indisponiveis");
+}
+}
+out.textContent=resultados.join("\n\n")+
+"\n\nTeste experimental de medias moveis. Nao valida sinais OTC nem garante resultados futuros.";
+}finally{
+btn.disabled=false;
+}
+};
+});
+</script>
 </body>
 </html>
