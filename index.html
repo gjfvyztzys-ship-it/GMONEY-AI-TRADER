@@ -1,4 +1,67 @@
- 
+<script>
+window.addEventListener("DOMContentLoaded",()=>{
+const card=document.createElement("div");
+card.className="card";
+card.innerHTML=`
+<h2>Scanner de mercado</h2>
+<p>BTC, ETH e SOL | Coinbase</p>
+<button id="scanAll">Analisar todos os ativos</button>
+<div id="scanResults"></div>
+<small>Monitoramento experimental. Nao indica entradas na corretora.</small>
+`;
+document.querySelector("header").after(card);
+document.querySelector("header p").textContent="AI TRADER | V4.0";
+const btn=document.getElementById("scanAll");
+const out=document.getElementById("scanResults");
+
+async function scan(ativo){
+const r=await fetch("https://api.exchange.coinbase.com/products/"+ativo+"/candles?granularity=300",{cache:"no-store"});
+if(!r.ok)throw Error();
+const data=await r.json();
+const now=Date.now()/1000;
+const c=data.filter(x=>x[0]+300<=now).sort((a,b)=>a[0]-b[0]);
+const p=c.map(x=>Number(x[4]));
+if(p.length<60||p.some(x=>!Number.isFinite(x)))throw Error();
+if(now-c.at(-1)[0]>900)throw Error();
+if(c.some((x,i)=>i>0&&x[0]-c[i-1][0]!==300))throw Error();
+const d=indicadores(p);
+const suporte=Math.min(...c.slice(-20).map(x=>x[1]));
+const resistencia=Math.max(...c.slice(-20).map(x=>x[2]));
+const variacao=(p.at(-1)/p.at(-13)-1)*100;
+const tendencia=d.fast>d.slow?"ALTA":d.fast<d.slow?"BAIXA":"NEUTRA";
+return ativo+
+"\nPreco: $"+p.at(-1).toFixed(2)+
+"\nRSI: "+d.rsi.toFixed(2)+
+"\nTendencia: "+tendencia+
+"\nVariacao 1h: "+variacao.toFixed(2)+"%"+
+"\nMinima recente: $"+suporte.toFixed(2)+
+"\nMaxima recente: $"+resistencia.toFixed(2)+
+"\nHorario: "+new Date((c.at(-1)[0]+300)*1000).toLocaleString("pt-BR");
+}
+
+btn.onclick=async()=>{
+btn.disabled=true;
+out.textContent="Analisando os tres ativos...";
+try{
+const ativos=["BTC-USD","ETH-USD","SOL-USD"];
+const resultados=await Promise.allSettled(ativos.map(scan));
+out.replaceChildren();
+resultados.forEach((r,i)=>{
+const p=document.createElement("p");
+p.style.whiteSpace="pre-line";
+p.style.borderBottom="1px solid #29392e";
+p.style.padding="12px 0";
+p.textContent=r.status==="fulfilled"?r.value:ativos[i]+": Dados indisponiveis";
+out.append(p);
+});
+}finally{
+btn.disabled=false;
+}
+};
+});
+</script>
+
+
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
