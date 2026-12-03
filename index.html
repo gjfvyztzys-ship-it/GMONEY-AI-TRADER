@@ -351,5 +351,88 @@ atualizar();
 <script>
 document.querySelector("header p").textContent="AI TRADER | V5.0";
 </script>
+
+<script>
+window.addEventListener("DOMContentLoaded",()=>{
+const painel=document.createElement("div");
+painel.className="card";
+painel.innerHTML=`
+<h2>Motor de classificacao V6</h2>
+<button id="gmClassificar">Classificar mercado</button>
+<p id="gmResultado">Aguardando analise.</p>
+<small>Classificacao experimental. Sem sinais validados.</small>
+`;
+document.querySelector("header").after(painel);
+document.querySelector("header p").textContent="AI TRADER | V6.0";
+const botao=document.getElementById("gmClassificar");
+const saida=document.getElementById("gmResultado");
+saida.style.whiteSpace="pre-line";
+
+async function avaliar(ativo){
+const r=await fetch("https://api.exchange.coinbase.com/products/"+ativo+"/candles?granularity=300");
+if(!r.ok)throw Error();
+const dados=await r.json();
+const agora=Date.now()/1000;
+const c=dados.filter(x=>x[0]+300<=agora).sort((a,b)=>a[0]-b[0]);
+const p=c.map(x=>Number(x[4]));
+if(p.length<60||p.some(x=>!Number.isFinite(x)||x<=0))throw Error();
+if(agora-c.at(-1)[0]>900)throw Error();
+if(c.slice(1).some((x,i)=>x[0]-c[i][0]!==300))throw Error();
+
+function ema(n){
+let v=p[0];
+const k=2/(n+1);
+for(const x of p.slice(1))v=x*k+v*(1-k);
+return v;
+}
+
+let g=0,l=0;
+for(let i=1;i<=14;i++){
+const d=p[i]-p[i-1];
+g+=Math.max(d,0)/14;
+l+=Math.max(-d,0)/14;
+}
+for(let i=15;i<p.length;i++){
+const d=p[i]-p[i-1];
+g=(g*13+Math.max(d,0))/14;
+l=(l*13+Math.max(-d,0))/14;
+}
+const rsi=l===0?(g===0?50:100):100-100/(1+g/l);
+const rapida=ema(12);
+const lenta=ema(26);
+const preco=p.at(-1);
+const suporte=Math.min(...c.slice(-20).map(x=>x[1]));
+const resistencia=Math.max(...c.slice(-20).map(x=>x[2]));
+const vol=c.slice(-14).reduce((s,x)=>s+(x[2]-x[1]),0)/14/preco*100;
+
+let estado="AGUARDAR";
+if(vol<=1){
+if(rapida>lenta&&rsi>=50&&rsi<=65)estado="VIES DE ALTA";
+if(rapida<lenta&&rsi>=35&&rsi<=50)estado="VIES DE BAIXA";
+}
+return ativo+"\n"+estado+
+"\nRSI: "+rsi.toFixed(2)+
+"\nVolatilidade: "+vol.toFixed(2)+"%"+
+"\nSuporte: $"+suporte.toFixed(2)+
+"\nResistencia: $"+resistencia.toFixed(2)+
+"\nHorario: "+new Date((c.at(-1)[0]+300)*1000).toLocaleString("pt-BR");
+}
+
+botao.onclick=async()=>{
+botao.disabled=true;
+saida.textContent="Analisando mercado...";
+try{
+const resultados=await Promise.all(["BTC-USD","ETH-USD","SOL-USD"].map(async a=>{
+try{return await avaliar(a);}
+catch(e){return a+"\nDADOS INDISPONIVEIS";}
+}));
+saida.textContent=resultados.join("\n\n");
+}finally{
+botao.disabled=false;
+}
+};
+});
+</script>
+
 </body>
 </html>
