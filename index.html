@@ -1,4 +1,77 @@
-<script>
+<script><script>
+window.addEventListener("DOMContentLoaded",()=>{
+const card=[...document.querySelectorAll(".card")].find(c=>c.textContent.includes("Motor de análise"));
+if(!card)return;
+const panel=document.createElement("div");
+const btn=document.createElement("button");
+const out=document.createElement("p");
+btn.textContent="Analisar mercado BTC/USD";
+out.style.whiteSpace="pre-line";
+panel.append(btn,out);
+card.append(panel);
+function ema(a,n){
+const k=2/(n+1);
+let v=a[0];
+return a.map(x=>v=x*k+v*(1-k));
+}
+async function analisar(){
+if(btn.disabled)return;
+btn.disabled=true;
+out.textContent="Consultando mercado...";
+try{
+const r=await fetch("https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=300",{cache:"no-store"});
+if(!r.ok)throw Error();
+const d=await r.json();
+const now=Date.now()/1000;
+const candles=d.filter(x=>x[0]+300<=now).sort((a,b)=>a[0]-b[0]);
+const p=candles.map(x=>Number(x[4]));
+if(p.length<60||p.some(x=>!Number.isFinite(x)))throw Error();
+if(now-candles.at(-1)[0]>900)throw Error();
+let g=0,l=0;
+for(let i=1;i<=14;i++){
+const v=p[i]-p[i-1];
+g+=Math.max(v,0)/14;
+l+=Math.max(-v,0)/14;
+}
+for(let i=15;i<p.length;i++){
+const v=p[i]-p[i-1];
+g=(g*13+Math.max(v,0))/14;
+l=(l*13+Math.max(-v,0))/14;
+}
+const rsi=l===0?(g===0?50:100):100-100/(1+g/l);
+const e12=ema(p,12);
+const e26=ema(p,26);
+const m=e12.map((v,i)=>v-e26[i]);
+const signal=ema(m,9).at(-1);
+const macd=m.at(-1);
+const e20=ema(p,20).at(-1);
+const e50=ema(p,50).at(-1);
+const tendencia=e20>e50?"Alta":e20<e50?"Baixa":"Neutra";
+out.textContent=[
+"FONTE: COINBASE",
+"Ativo: BTC/USD",
+"Período: M5",
+"Último fechamento: $"+p.at(-1).toFixed(2),
+"RSI: "+rsi.toFixed(2),
+"MACD: "+macd.toFixed(2),
+"Linha de sinal: "+signal.toFixed(2),
+"EMA 20: "+e20.toFixed(2),
+"EMA 50: "+e50.toFixed(2),
+"Tendência: "+tendencia,
+"Consulta: "+new Date().toLocaleTimeString("pt-BR"),
+"Análise experimental. Sem sinal validado."
+].join("\n");
+}catch(e){
+out.textContent="Dados indisponíveis ou desatualizados. Aguarde.";
+}finally{
+btn.disabled=false;
+}
+}
+btn.onclick=analisar;
+analisar();
+setInterval(analisar,60000);
+});
+</script>
 window.addEventListener("DOMContentLoaded",()=>{
 const cards=document.querySelectorAll(".card");
 const card=[...cards].find(c=>c.textContent.includes("Motor de análise"));
