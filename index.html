@@ -1113,5 +1113,204 @@ atualizar();
 })();
 </script>
 
+<script>
+window.addEventListener("DOMContentLoaded",()=>{
+const card=document.createElement("div");
+card.className="card";
+card.innerHTML=`
+<h2>GMONEY V12.0</h2>
+<p>Central de dados historicos</p>
+<label>Periodo de pesquisa</label>
+<select id="gm12days" style="width:100%;padding:14px;background:#151e18;color:#d0b04d;border:1px solid #d0b04d;border-radius:8px">
+<option value="30">30 dias</option>
+<option value="90">90 dias</option>
+<option value="180">180 dias</option>
+<option value="365" selected>365 dias</option>
+</select>
+<p id="gm12total"></p>
+<button id="gm12start">Sincronizar banco de dados</button>
+<button id="gm12stop" disabled>Cancelar sincronizacao</button>
+<progress id="gm12bar" max="100" value="0" style="width:100%;height:22px;accent-color:#cdae49"></progress>
+<pre id="gm12status" style="white-space:pre-wrap"></pre>
+<small>Armazenamento local. Retomada automatica dos blocos salvos.</small>
+`;
+const header=document.querySelector("header");
+if(header){
+header.after(card);
+for(const el of header.querySelectorAll("p,h1,h2,span")){
+if(el.textContent.includes("V11.0"))
+el.textContent=el.textContent.replace("V11.0","V12.0");
+}
+}else document.body.prepend(card);
+
+const get=id=>document.getElementById(id);
+const dias=get("gm12days");
+const total=get("gm12total");
+const start=get("gm12start");
+const stop=get("gm12stop");
+const bar=get("gm12bar");
+const status=get("gm12status");
+
+let cancelar=false;
+let ocupado=false;
+
+function atualizarTotal(){
+total.textContent="Velas esperadas: "+
+(Number(dias.value)*864).toLocaleString("pt-BR");
+}
+dias.onchange=atualizarTotal;
+atualizarTotal();
+
+stop.onclick=()=>{
+cancelar=true;
+stop.disabled=true;
+status.textContent+="\nCancelando apos o bloco atual...";
+};
+
+function tempo(s){
+s=Math.max(0,Math.round(s));
+return Math.floor(s/60)+" min "+s%60+" seg";
+}
+
+start.onclick=async()=>{
+if(ocupado)return;
+if(get("gm10")?.disabled||get("gmV9")?.disabled){
+alert("Aguarde a pesquisa anterior.");
+return;
+}
+ocupado=true;
+cancelar=false;
+start.disabled=true;
+stop.disabled=false;
+dias.disabled=true;
+bar.value=0;
+
+const bloquear=["gm10","gmV9","gm11clear","scanAll"]
+.map(get).filter(Boolean);
+const estados=bloquear.map(b=>b.disabled);
+bloquear.forEach(b=>b.disabled=true);
+
+const g=300;
+const tamanho=200*g;
+const fim=Math.floor(Date.now()/1000/g)*g;
+const ini=fim-Number(dias.value)*86400;
+const ativos=["BTC","ETH","SOL"];
+const tarefas=[];
+const dados={BTC:new Map(),ETH:new Map(),SOL:new Map()};
+
+for(const ativo of ativos){
+for(let t=Math.floor(ini/tamanho)*tamanho;
+t<fim;t+=tamanho){
+tarefas.push({
+ativo,
+inicio:Math.max(t,ini),
+fim:Math.min(t+tamanho,fim)
+});
+}
+}
+
+let cursor=0,concluidos=0;
+const erros=[];
+const inicioTempo=performance.now();
+
+function mostrar(){
+const segundos=(performance.now()-inicioTempo)/1000;
+const pct=100*concluidos/tarefas.length;
+const restante=concluidos?
+segundos/concluidos*(tarefas.length-concluidos):0;
+bar.value=pct;
+status.textContent=
+"Progresso: "+pct.toFixed(1)+"%"+
+"\nBlocos processados: "+concluidos+"/"+tarefas.length+
+"\nBTC: "+dados.BTC.size.toLocaleString("pt-BR")+
+"\nETH: "+dados.ETH.size.toLocaleString("pt-BR")+
+"\nSOL: "+dados.SOL.size.toLocaleString("pt-BR")+
+"\nTempo decorrido: "+tempo(segundos)+
+"\nTempo estimado restante: "+tempo(restante)+
+"\nFalhas: "+erros.length;
+}
+
+async function coletar(){
+while(!cancelar&&cursor<tarefas.length){
+const t=tarefas[cursor++];
+try{
+const url="https://api.exchange.coinbase.com/products/"+
+t.ativo+"-USD/candles?granularity=300"+
+"&start="+new Date(t.inicio*1000).toISOString()+
+"&end="+new Date(t.fim*1000).toISOString();
+
+const r=await fetch(url);
+if(!r.ok)throw Error("HTTP "+r.status);
+const velas=await r.json();
+if(!Array.isArray(velas))
+throw Error("Resposta invalida");
+
+for(const c of velas){
+if(c[0]>=t.inicio&&c[0]<t.fim)
+dados[t.ativo].set(c[0],c);
+}
+}catch(e){
+erros.push(t.ativo+": "+e.message);
+}
+concluidos++;
+mostrar();
+}
+}
+
+try{
+mostrar();
+await Promise.all([
+coletar(),
+coletar(),
+coletar()
+]);
+
+if(cancelar){
+status.textContent+="\n\nSINCRONIZACAO INTERROMPIDA";
+status.textContent+="\nOs blocos salvos poderao ser reutilizados.";
+}else{
+const resultado={};
+for(const ativo of ativos){
+resultado[ativo]=[...dados[ativo].values()]
+.sort((a,b)=>a[0]-b[0]);
+}
+
+window.GMONEY_DATA_V12={
+inicio:ini,
+fim:fim,
+dias:Number(dias.value),
+dados:resultado
+};
+
+const esperado=Number(dias.value)*864;
+const recebido=ativos.reduce(
+(n,a)=>n+resultado[a].length,0);
+
+status.textContent+="\n\n"+
+(erros.length?"SINCRONIZACAO COM FALHAS":
+"SINCRONIZACAO CONCLUIDA");
+status.textContent+="\nVelas disponiveis: "+
+recebido.toLocaleString("pt-BR");
+status.textContent+="\nCobertura: "+
+(100*recebido/esperado).toFixed(2)+"%";
+status.textContent+="\nTempo total: "+
+tempo((performance.now()-inicioTempo)/1000);
+if(erros.length)
+status.textContent+="\n"+erros.slice(0,5).join("\n");
+status.textContent+="\nDados preparados para o motor V12.";
+}
+}catch(e){
+status.textContent+="\nErro: "+e.message;
+}finally{
+ocupado=false;
+start.disabled=false;
+stop.disabled=true;
+dias.disabled=false;
+bloquear.forEach((b,i)=>b.disabled=estados[i]);
+}
+};
+});
+</script>
+
 </body>
 </html>
