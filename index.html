@@ -1312,5 +1312,365 @@ bloquear.forEach((b,i)=>b.disabled=estados[i]);
 });
 </script>
 
+<script>
+window.addEventListener("DOMContentLoaded",()=>{
+const card=document.createElement("div");
+card.className="card";
+card.innerHTML=`
+<h2>GMONEY V12.1</h2>
+<p>Motor de inteligencia quantitativa</p>
+<p>Pesquisa offline | ADX | ATR | Walk-forward</p>
+<button id="gm121">Executar pesquisa offline</button>
+<button id="gm121stop" disabled>Cancelar pesquisa</button>
+<progress id="gm121bar" max="100" value="0"
+style="width:100%;accent-color:#cdae49"></progress>
+<pre id="gm121out" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+<small>Pesquisa experimental. Sem ordens reais.</small>
+`;
+const header=document.querySelector("header");
+if(header){
+header.after(card);
+for(const el of header.querySelectorAll("p,h1,h2,span")){
+el.textContent=el.textContent.replace("V12.0","V12.1");
+}
+}else document.body.prepend(card);
+
+const get=id=>document.getElementById(id);
+const btn=get("gm121");
+const stop=get("gm121stop");
+const out=get("gm121out");
+const bar=get("gm121bar");
+let worker=null;
+let cancelado=false;
+
+async function lerBanco(){
+if(window.GMONEY_DATA_V12?.dias===365)
+return window.GMONEY_DATA_V12.dados;
+
+return new Promise((resolve,reject)=>{
+const req=indexedDB.open("GMONEY_CACHE_V11",1);
+req.onupgradeneeded=()=>{
+req.result.createObjectStore("velas");
+};
+req.onerror=()=>reject(Error("Banco indisponivel"));
+req.onsuccess=()=>{
+const db=req.result;
+const mapas={BTC:new Map(),ETH:new Map(),SOL:new Map()};
+const tx=db.transaction("velas","readonly");
+const cursor=tx.objectStore("velas").openCursor();
+cursor.onsuccess=()=>{
+const c=cursor.result;
+if(!c)return;
+const chave=String(c.key);
+for(const a of Object.keys(mapas)){
+if(chave.includes(a+"-USD/candles|300|")){
+for(const v of c.value.dados||[])
+mapas[a].set(v[0],v);
+}
+}
+c.continue();
+};
+tx.oncomplete=()=>{
+db.close();
+const dados={};
+for(const a of Object.keys(mapas))
+dados[a]=[...mapas[a].values()].sort((x,y)=>x[0]-y[0]);
+resolve(dados);
+};
+tx.onerror=()=>{
+db.close();
+reject(Error("Erro de leitura"));
+};
+};
+});
+}
+
+function motor(){
+self.onmessage=ev=>{
+try{
+const dados=ev.data;
+const ativos=["BTC","ETH","SOL"];
+const nomes=[
+"RSI + MACD",
+"Bollinger",
+"Tendencia EMA",
+"Tendencia + Volume",
+"ADX + Tendencia",
+"ADX + ATR",
+"Reversao lateral"
+];
+const configs=[];
+const dia=t=>Math.floor((t+300-10800)/86400);
+
+function ema(p,n){
+let e=p[0];
+return p.map(v=>e+=(v-e)*2/(n+1));
+}
+
+function indicadores(c){
+const p=c.map(v=>v[4]);
+const e12=ema(p,12);
+const e26=ema(p,26);
+const e50=ema(p,50);
+const mac=e12.map((v,i)=>v-e26[i]);
+const sig=ema(mac,9);
+
+let g=0,l=0,tr=0,plus=0,minus=0,adx=0;
+let soma=0,sq=0,vol=0;
+const sinais=[];
+
+for(let i=0;i<c.length;i++){
+const v=p[i];
+soma+=v;
+sq+=v*v;
+if(i>=20){
+soma-=p[i-20];
+sq-=p[i-20]**2;
+}
+if(i){
+const d=v-p[i-1];
+g=(13*g+Math.max(d,0))/14;
+l=(13*l+Math.max(-d,0))/14;
+
+const high=c[i][2],low=c[i][1];
+const up=high-c[i-1][2];
+const down=c[i-1][1]-low;
+const range=Math.max(high-low,
+Math.abs(high-p[i-1]),
+Math.abs(low-p[i-1]));
+
+tr=(13*tr+range)/14;
+plus=(13*plus+(up>down&&up>0?up:0))/14;
+minus=(13*minus+(down>up&&down>0?down:0))/14;
+const dx=plus+minus?
+100*Math.abs(plus-minus)/(plus+minus):0;
+adx=(13*adx+dx)/14;
+}
+
+const r=g+l?100*g/(g+l):50;
+const media=soma/20;
+const dp=Math.sqrt(Math.max(0,sq/20-media**2));
+const forte=i>=20&&c[i][5]>vol/20*1.3;
+vol+=c[i][5];
+if(i>=20)vol-=c[i-20][5];
+
+const t=e12[i]>e26[i]&&v>e50[i]?1:
+e12[i]<e26[i]&&v<e50[i]?-1:0;
+const m=mac[i]>sig[i]?1:-1;
+const bb=v<media-2*dp?1:v>media+2*dp?-1:0;
+
+sinais.push(i<150?[0,0,0,0,0,0,0]:[
+r<40&&m===1?1:r>60&&m===-1?-1:0,
+bb,
+t===m?t:0,
+forte&&t===m?t:0,
+adx>=25&&t===m?t:0,
+adx>=25&&tr/v>=.001&&t===m?t:0,
+adx<20?bb:0
+]);
+}
+return sinais;
+}
+
+function testar(c,s,k,h,a,b,horario){
+let w=0,l=0,e=0,ultimo=-Infinity;
+for(let i=Math.max(150,a);i+h<b;i++){
+const d=dia(c[i][0]);
+if(d===ultimo||!s[i][k])continue;
+const hora=new Date(
+(c[i][0]+300-10800)*1000
+).getUTCHours();
+if(horario===1&&(hora<8||hora>=16))continue;
+if(horario===2&&(hora<16||hora>=24))continue;
+
+if(c[i+h][0]-c[i][0]!==h*300)continue;
+ultimo=d;
+const real=Math.sign(c[i+h][4]-c[i][4]);
+if(!real)e++;
+else if(real===s[i][k])w++;
+else l++;
+}
+const n=w+l;
+return {w,l,e,n,lucro:w*8.5-l*10,
+taxa:n?100*w/n:0};
+}
+
+function wilson(w,n){
+if(!n)return 0;
+const p=w/n,z=1.96;
+return 100*(p+z*z/(2*n)-
+z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n)))/
+(1+z*z/n);
+}
+
+let processados=0;
+
+for(const ativo of ativos){
+const c=dados[ativo];
+const s=indicadores(c);
+const limite=Math.floor(c.length*.8);
+
+for(let k=0;k<nomes.length;k++){
+for(const h of [1,2,3]){
+for(const horario of [0,1,2]){
+const partes=[];
+for(let j=1;j<=3;j++){
+const a=Math.floor(limite*j/4);
+const b=Math.floor(limite*(j+1)/4);
+partes.push(testar(c,s,k,h,a,b,horario));
+}
+const w=partes.reduce((n,x)=>n+x.w,0);
+const l=partes.reduce((n,x)=>n+x.l,0);
+const n=w+l;
+configs.push({
+ativo,k,h,horario,w,l,n,
+taxa:n?100*w/n:0,
+lucro:w*8.5-l*10,
+consistencia:partes.filter(x=>x.lucro>0).length,
+limiteInferior:wilson(w,n),
+c,s,limite
+});
+}
+}
+}
+processados++;
+self.postMessage({progresso:processados*25});
+}
+
+const candidatos=configs.filter(x=>
+x.n>=60&&x.consistencia===3&&
+x.limiteInferior>100/1.85);
+
+candidatos.sort((a,b)=>
+b.limiteInferior-a.limiteInferior);
+
+let texto="Configuracoes avaliadas: "+configs.length;
+texto+="\nCandidatos robustos: "+candidatos.length;
+
+if(candidatos.length){
+const x=candidatos[0];
+const t=testar(x.c,x.s,x.k,x.h,
+x.limite,x.c.length,x.horario);
+
+texto+="\n\nCANDIDATO DE PESQUISA";
+texto+="\n"+x.ativo+" | "+x.h*5+" minutos";
+texto+="\n"+nomes[x.k];
+texto+="\nHorario: "+["Dia inteiro","08h-16h","16h-00h"][x.horario];
+texto+="\nAcertos historicos: "+x.taxa.toFixed(2)+"%";
+texto+="\nPeriodos positivos: "+x.consistencia+"/3";
+texto+="\n\nTESTE FINAL - 20% DOS DADOS";
+texto+="\nOperacoes: "+t.n;
+texto+="\nAcertos: "+t.taxa.toFixed(2)+"%";
+texto+="\nVitorias: "+t.w+" | Perdas: "+t.l;
+texto+="\nResultado: R$ "+t.lucro.toFixed(2);
+texto+="\nLimite inferior nominal: "+wilson(t.w,t.n).toFixed(2)+"%";
+}else{
+texto+="\n\nNENHUMA ESTRATEGIA PASSOU NOS FILTROS";
+}
+
+texto+="\n\nRANKING EXPLORATORIO";
+configs.sort((a,b)=>b.limiteInferior-a.limiteInferior);
+for(const x of configs.slice(0,5)){
+texto+="\n\n"+x.ativo+" | "+x.h*5+" min";
+texto+="\n"+nomes[x.k];
+texto+="\nHorario: "+["Dia inteiro","08h-16h","16h-00h"][x.horario];
+texto+="\nTestes: "+x.n;
+texto+="\nAcertos: "+x.taxa.toFixed(2)+"%";
+texto+="\nPeriodos positivos: "+x.consistencia+"/3";
+texto+="\nResultado: R$ "+x.lucro.toFixed(2);
+}
+texto+="\n\nEntrada hipotetica R$10.";
+texto+="\nPayout hipotetico 85%.";
+texto+="\nUma operacao por dia por configuracao.";
+texto+="\nSem limite de banca nesta pesquisa.";
+texto+="\nIntervalos nominais, sem ajuste para dependencia.";
+texto+="\nPesquisa historica. Nao autoriza uso real.";
+
+self.postMessage({progresso:100,resultado:texto});
+}catch(e){
+self.postMessage({erro:e.message});
+}
+};
+}
+
+function finalizar(){
+if(worker){worker.terminate();worker=null;}
+btn.disabled=false;
+stop.disabled=true;
+}
+
+stop.onclick=()=>{
+cancelado=true;
+if(worker){
+finalizar();
+out.textContent+="\nPesquisa cancelada.";
+}else{
+stop.disabled=true;
+out.textContent+="\nCancelando leitura...";
+}
+};
+
+btn.onclick=async()=>{
+btn.disabled=true;
+stop.disabled=false;
+cancelado=false;
+bar.value=0;
+const inicio=performance.now();
+out.textContent="Lendo banco de dados local...";
+try{
+const dados=await lerBanco();
+if(cancelado){finalizar();return;}
+
+const ativos=["BTC","ETH","SOL"];
+if(ativos.some(a=>!dados[a]?.length))
+throw Error("Sincronize 365 dias na central V12.");
+
+const fim=Math.min(...ativos.map(a=>
+dados[a][dados[a].length-1][0]))+300;
+const ini=fim-365*86400;
+
+for(const a of ativos){
+dados[a]=dados[a].filter(c=>c[0]>=ini&&c[0]<fim);
+if(dados[a].length!==105120||
+dados[a].some((c,i)=>c[0]!==ini+i*300))
+throw Error("Historico incompleto de "+a+
+". Sincronize 365 dias novamente.");
+}
+
+out.textContent="315.360 velas carregadas.\nProcessando offline...";
+const blob=new Blob(
+["("+motor.toString()+")();"],
+{type:"application/javascript"}
+);
+const url=URL.createObjectURL(blob);
+worker=new Worker(url);
+URL.revokeObjectURL(url);
+
+worker.onmessage=e=>{
+const d=e.data;
+if(d.progresso!==undefined)bar.value=d.progresso;
+if(d.erro){
+out.textContent=d.erro;
+finalizar();
+}else if(d.resultado){
+out.textContent=d.resultado+
+"\n\nTempo total: "+
+((performance.now()-inicio)/1000).toFixed(1)+" segundos";
+finalizar();
+}
+};
+worker.onerror=e=>{
+out.textContent="Erro no motor: "+e.message;
+finalizar();
+};
+worker.postMessage(dados);
+}catch(e){
+out.textContent=e.message;
+finalizar();
+}
+};
+});
+</script>
+
 </body>
 </html>
