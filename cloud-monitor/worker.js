@@ -1,3 +1,4 @@
+import { notifyTelegram } from "./telegram.mjs";
 import { runV24, statusV24 } from "./v24.mjs";
 
 function ema(p,n){
@@ -130,7 +131,7 @@ async scheduled(event,env,ctx){
     runV24(event, env, (candles, slot) => {
       const hour = new Date((slot - 10800) * 1000).getUTCHours();
       return hour >= 16 ? sinal(indicadores(candles).at(-1), 4, .0005) : 0;
-    })
+    }).then(state => state && notifyTelegram(state, env))
   ]));
 },
 async fetch(request,env){const url=new URL(request.url);if(request.method==="GET"&&url.pathname==="/v24/status")return statusV24(env);if(request.method!=="GET"||url.pathname!=="/status")return new Response("Not found",{status:404});const state=await env.AUDIT.get("state","json")||{rows:[],checks:[],lastRun:null};return Response.json(state,{headers:{"Access-Control-Allow-Origin":"https://gmoney-ai-trader.pages.dev","Cache-Control":"no-store"}});}

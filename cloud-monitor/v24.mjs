@@ -124,6 +124,7 @@ export async function runV24(event, env, decide, prices = market, clock = Date.n
   }
   state.failures = state.failures.slice(-500);
   await env.AUDIT.put(KEY, JSON.stringify(state));
+  return state;
 }
 
 function metrics(state) {
