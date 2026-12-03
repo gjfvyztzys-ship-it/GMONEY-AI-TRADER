@@ -1,273 +1,201 @@
-<script>
-window.addEventListener("DOMContentLoaded",()=>{
-const card=[...document.querySelectorAll(".card")].find(c=>c.textContent.includes("Motor de análise"));
-if(!card)return;
-const panel=document.createElement("div");
-const btn=document.createElement("button");
-const out=document.createElement("p");
-btn.textContent="Analisar mercado BTC/USD";
-out.style.whiteSpace="pre-line";
-panel.append(btn,out);
-card.append(panel);
-function ema(a,n){
-const k=2/(n+1);
-let v=a[0];
-return a.map(x=>v=x*k+v*(1-k));
-}
-async function analisar(){
-if(btn.disabled)return;
-btn.disabled=true;
-out.textContent="Consultando mercado...";
-try{
-const r=await fetch("https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=300",{cache:"no-store"});
-if(!r.ok)throw Error();
-const d=await r.json();
-const now=Date.now()/1000;
-const candles=d.filter(x=>x[0]+300<=now).sort((a,b)=>a[0]-b[0]);
-const p=candles.map(x=>Number(x[4]));
-if(p.length<60||p.some(x=>!Number.isFinite(x)))throw Error();
-if(now-candles.at(-1)[0]>900)throw Error();
-let g=0,l=0;
-for(let i=1;i<=14;i++){
-const v=p[i]-p[i-1];
-g+=Math.max(v,0)/14;
-l+=Math.max(-v,0)/14;
-}
-for(let i=15;i<p.length;i++){
-const v=p[i]-p[i-1];
-g=(g*13+Math.max(v,0))/14;
-l=(l*13+Math.max(-v,0))/14;
-}
-const rsi=l===0?(g===0?50:100):100-100/(1+g/l);
-const e12=ema(p,12);
-const e26=ema(p,26);
-const m=e12.map((v,i)=>v-e26[i]);
-const signal=ema(m,9).at(-1);
-const macd=m.at(-1);
-const e20=ema(p,20).at(-1);
-const e50=ema(p,50).at(-1);
-const tendencia=e20>e50?"Alta":e20<e50?"Baixa":"Neutra";
-out.textContent=[
-"FONTE: COINBASE",
-"Ativo: BTC/USD",
-"Período: M5",
-"Último fechamento: $"+p.at(-1).toFixed(2),
-"RSI: "+rsi.toFixed(2),
-"MACD: "+macd.toFixed(2),
-"Linha de sinal: "+signal.toFixed(2),
-"EMA 20: "+e20.toFixed(2),
-"EMA 50: "+e50.toFixed(2),
-"Tendência: "+tendencia,
-"Consulta: "+new Date().toLocaleTimeString("pt-BR"),
-"Análise experimental. Sem sinal validado."
-].join("\n");
-}catch(e){
-out.textContent="Dados indisponíveis ou desatualizados. Aguarde.";
-}finally{
-btn.disabled=false;
-}
-}
-btn.onclick=analisar;
-analisar();
-setInterval(analisar,60000);
-});
-</script>
-window.addEventListener("DOMContentLoaded",()=>{
-const cards=document.querySelectorAll(".card");
-const card=[...cards].find(c=>c.textContent.includes("Motor de análise"));
-if(!card)return;
-const btn=document.createElement("button");
-btn.textContent="Verificar conexão com mercado";
-const msg=document.createElement("p");
-card.append(btn,msg);
-btn.onclick=async()=>{
-btn.disabled=true;
-msg.textContent="Verificando conexão...";
-try{
-const r=await fetch("https://api.coinbase.com/v2/prices/BTC-USD/spot");
-if(!r.ok)throw Error();
-const d=await r.json();
-msg.textContent="BTC/USD: $"+d.data.amount+" | "+new Date().toLocaleTimeString("pt-BR");
-}catch(e){
-msg.textContent="Fonte indisponível.";
-}finally{
-btn.disabled=false;
-}
-};
-});
-</script>
+
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>GMONEY AI TRADER</title>
 <style>
 *{box-sizing:border-box}
-body{background:#080d0b;color:#eee;font-family:Arial,sans-serif;margin:0;padding:18px}
+body{background:#080d0b;color:#eee;font-family:Arial;padding:16px}
 main{max-width:650px;margin:auto}
-header{text-align:center;padding:20px 0}
-h1{color:#d4af37;letter-spacing:3px;margin:0;font-size:34px}
-h2{font-size:18px;color:#d4af37}
-small,p{color:#aab5ae;line-height:1.5}
-.card{background:#131c17;border:1px solid #29392e;border-radius:16px;padding:18px;margin-bottom:14px}
+header{text-align:center;padding:20px}
+h1{color:#d4af37;letter-spacing:4px}
+h2{color:#d4af37;font-size:19px}
+p,small{color:#aab5ae;line-height:1.6}
+.card{background:#131c17;border:1px solid #29392e;border-radius:16px;padding:18px;margin-bottom:15px}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-.value{font-size:25px;font-weight:bold;color:#46d991;margin-top:10px}
-.gold{color:#d4af37}
-button,input,select{width:100%;padding:14px;border-radius:10px;font-size:16px;margin:6px 0}
-input,select{background:#090e0b;color:white;border:1px solid #39483e}
-button{background:#d4af37;color:#080808;border:0;font-weight:bold;cursor:pointer}
+.value{font-size:25px;color:#46d68c;font-weight:bold}
+button,input,select{width:100%;padding:14px;border-radius:9px;margin:8px 0;font-size:16px}
+input,select{background:#090e0b;color:white;border:1px solid #405047}
+button{background:#d4af37;color:black;border:0;font-weight:bold}
 button:disabled{opacity:.4}
-.progress{background:#29392e;height:9px;border-radius:8px;overflow:hidden}
-#bar{background:#d4af37;height:100%;width:0}
-.entry{padding:12px 0;border-bottom:1px solid #29392e;font-size:14px}
-.status{color:#d4af37;font-size:20px;font-weight:bold}
-label{display:block;margin-top:10px;font-size:14px}
+#status{color:#d4af37;font-weight:bold}
+#analysis{white-space:pre-line}
 </style>
 </head>
 <body>
 <main>
 <header>
 <h1>GMONEY</h1>
-<p>AI TRADER | V1.0</p>
-<small>GESTÃO E DISCIPLINA OPERACIONAL</small>
+<p>AI TRADER | V2.0</p>
+<small>ANALISE E DISCIPLINA OPERACIONAL</small>
 </header>
-
 <div class="grid">
-<div class="card">
-<small>Banca inicial</small>
-<div class="value">R$ 300</div>
+<div class="card">Banca inicial<p class="value">R$ 300</p></div>
+<div class="card">Saldo registrado<p class="value" id="balance">R$ 300</p></div>
+<div class="card">Limite diario<p class="value">R$ 10</p></div>
+<div class="card">Taxa de acertos<p class="value" id="rate">--</p></div>
 </div>
 <div class="card">
-<small>Saldo registrado</small>
-<div class="value" id="balance">--</div>
+<h2>Motor de analise</h2>
+<p id="status">AGUARDANDO DADOS</p>
+<label>Ativo de referencia</label>
+<select id="market">
+<option>BTC-USD</option>
+<option>ETH-USD</option>
+<option>SOL-USD</option>
+</select>
+<p>Fonte: Coinbase | Velas de 5 minutos</p>
+<button id="scan">Analisar mercado</button>
+<p id="analysis">Nenhuma analise realizada.</p>
+<small>Indicadores experimentais. Nao sao sinais validados da Pocket Option ou OTC.</small>
 </div>
 <div class="card">
-<small>Limite diário</small>
-<div class="value gold">R$ 10</div>
-</div>
-<div class="card">
-<small>Taxa de acertos</small>
-<div class="value" id="rate">--</div>
-</div>
-</div>
-
-<section class="card">
-<h2>Motor de análise</h2>
-<div class="status">AGUARDANDO DADOS</div>
-<p>Conexão com mercado: pendente</p>
-<p>RSI: --</p>
-<p>MACD: --</p>
-<p>Tendência: --</p>
-<p>Não há sinais disponíveis. Motor de análise ainda não conectado.</p>
-</section>
-
-<section class="card">
 <h2>Projeto de 30 dias</h2>
-<p id="count">0/30 operações</p>
-<div class="progress"><div id="bar"></div></div>
+<p id="progress">0 de 30 operacoes</p>
 <p id="stats"></p>
-<p id="daily"></p>
-</section>
-
-<section class="card">
-<h2>Diário operacional</h2>
-<form id="trade">
+</div>
+<div class="card">
+<h2>Diario operacional</h2>
+<form id="journal">
 <label>Ativo operado</label>
-<input id="asset" placeholder="Ex.: EUR/USD" required maxlength="40">
-<label>Direção</label>
+<input id="asset" placeholder="Ex.: EUR/USD" required>
+<label>Direcao</label>
 <select id="direction">
 <option>CALL</option>
 <option>PUT</option>
 </select>
 <label>Resultado</label>
 <select id="result">
-<option value="win">Vitória</option>
+<option value="win">Vitoria</option>
 <option value="loss">Derrota</option>
-<option value="draw">Empate / devolução</option>
+<option value="draw">Empate</option>
 </select>
-<label>Retorno líquido em caso de vitória (%)</label>
-<input id="payout" type="number" min="1" max="100" step="0.1" placeholder="Informe o retorno real">
-<button id="save">Registrar operação de R$ 10</button>
+<label>Retorno liquido em caso de vitoria (%)</label>
+<input id="payout" type="number" min="0" max="100" step="0.01" placeholder="Ex.: 85">
+<button id="save">Registrar operacao de R$ 10</button>
 </form>
-<p id="message" role="status"></p>
-</section>
-
-<section class="card">
-<h2>Histórico de operações</h2>
+<p id="notice"></p>
+</div>
+<div class="card">
+<h2>Historico de operacoes</h2>
 <div id="history"></div>
-</section>
-
-<section class="card">
+</div>
+<div class="card">
 <h2>Regras do projeto</h2>
-<p>Uma operação por dia, no máximo.</p>
+<p>Uma operacao por dia, no maximo.</p>
 <p>Sem martingale.</p>
-<p>Sem aumentar a entrada após perdas.</p>
-<p>Priorize testes em conta demonstrativa.</p>
-<small>O diário é salvo neste navegador. Não executa nem bloqueia operações na corretora. Opções binárias envolvem alto risco.</small>
-</section>
+<p>Sem aumentar entradas apos perdas.</p>
+<p>Priorize conta demonstrativa.</p>
+<small>Diario salvo neste navegador. Nao executa operacoes na corretora.</small>
+</div>
 </main>
-
 <script>
-const el=id=>document.getElementById(id);
-const key="gmoney_trades_v1";
-let trades=[];
+const $=id=>document.getElementById(id);
+function ema(a,n){
+let v=a[0],k=2/(n+1);
+return a.map(x=>v=x*k+v*(1-k));
+}
+$("scan").onclick=async()=>{
+$("scan").disabled=true;
+$("status").textContent="CONSULTANDO MERCADO";
+$("analysis").textContent="";
+try{
+const market=$("market").value;
+const r=await fetch("https://api.exchange.coinbase.com/products/"+market+"/candles?granularity=300",{cache:"no-store"});
+if(!r.ok)throw Error();
+const data=await r.json();
+const now=Date.now()/1000;
+const c=data.filter(x=>x[0]+300<=now).sort((a,b)=>a[0]-b[0]);
+const p=c.map(x=>Number(x[4]));
+if(p.length<60||p.some(x=>!Number.isFinite(x))||now-c.at(-1)[0]>900)throw Error();
+let g=0,l=0;
+for(let i=1;i<=14;i++){
+let v=p[i]-p[i-1];
+g+=Math.max(v,0)/14;
+l+=Math.max(-v,0)/14;
+}
+for(let i=15;i<p.length;i++){
+let v=p[i]-p[i-1];
+g=(g*13+Math.max(v,0))/14;
+l=(l*13+Math.max(-v,0))/14;
+}
+const rsi=l===0?(g===0?50:100):100-100/(1+g/l);
+const e12=ema(p,12),e26=ema(p,26);
+const m=e12.map((v,i)=>v-e26[i]);
+const signal=ema(m,9).at(-1);
+const macd=m.at(-1);
+const e20=ema(p,20).at(-1);
+const e50=ema(p,50).at(-1);
+const trend=e20>e50?"ALTA":e20<e50?"BAIXA":"NEUTRA";
+$("status").textContent="DADOS RECEBIDOS";
+$("analysis").textContent=
+"Ativo: "+market+
+"\nPreco de fechamento: $"+p.at(-1).toFixed(2)+
+"\nRSI (14): "+rsi.toFixed(2)+
+"\nMACD: "+macd.toFixed(4)+
+"\nLinha de sinal: "+signal.toFixed(4)+
+"\nTendencia: "+trend+
+"\nUltima vela: "+new Date((c.at(-1)[0]+300)*1000).toLocaleString("pt-BR")+
+"\n\nAnalise experimental. Sem recomendacao de entrada.";
+}catch(e){
+$("status").textContent="FONTE INDISPONIVEL";
+$("analysis").textContent="Nao foi possivel obter dados validos e recentes. Tente novamente.";
+}finally{
+$("scan").disabled=false;
+}
+};
+let records=[];
 let storageOK=true;
 try{
-trades=JSON.parse(localStorage.getItem(key)||"[]");
-if(!Array.isArray(trades))throw Error();
-}catch(e){storageOK=false;trades=[]}
-const money=n=>n.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
+records=JSON.parse(localStorage.getItem("gmoney_v2")||"[]");
+if(!Array.isArray(records))throw Error();
+}catch(e){records=[];storageOK=false;}
 const today=()=>new Date().toLocaleDateString("en-CA",{timeZone:"America/Sao_Paulo"});
-function balance(){
-return 300+trades.reduce((s,t)=>s+t.profit,0);
-}
-function locked(){
-return !storageOK||trades.length>=30||balance()<10||trades.some(t=>t.date===today());
-}
+const money=n=>n.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});
 function render(){
-const wins=trades.filter(t=>t.result==="win").length;
-const losses=trades.filter(t=>t.result==="loss").length;
-el("balance").textContent=money(balance());
-el("rate").textContent=wins+losses?((wins/(wins+losses))*100).toFixed(1)+"%":"--";
-el("count").textContent=trades.length+"/30 operações";
-el("bar").style.width=Math.min(100,trades.length/30*100)+"%";
-el("stats").textContent="Vitórias: "+wins+" | Derrotas: "+losses+" | Empates: "+(trades.length-wins-losses);
-el("daily").textContent=locked()?"Registro indisponível: limite atingido ou armazenamento indisponível.":"Nenhuma operação registrada hoje.";
-el("save").disabled=locked();
-el("history").replaceChildren();
-if(!trades.length)el("history").textContent="Nenhuma operação registrada.";
-trades.slice().reverse().forEach(t=>{
-const row=document.createElement("div");
-row.className="entry";
-row.textContent=t.date+" | "+t.asset+" | "+t.direction+" | "+money(t.profit);
-row.style.color=t.profit>0?"#46d991":t.profit<0?"#ff7777":"#ddd";
-el("history").appendChild(row);
+const w=records.filter(x=>x.result==="win").length;
+const l=records.filter(x=>x.result==="loss").length;
+const d=records.length-w-l;
+const balance=300+records.reduce((s,x)=>s+x.net,0);
+$("balance").textContent=money(balance);
+$("rate").textContent=w+l?(100*w/(w+l)).toFixed(1)+"%":"--";
+$("progress").textContent=records.length+" de 30 operacoes";
+$("stats").textContent="Vitorias: "+w+" | Derrotas: "+l+" | Empates: "+d;
+$("history").replaceChildren();
+if(!records.length)$("history").textContent="Nenhuma operacao registrada.";
+records.slice().reverse().forEach(x=>{
+const p=document.createElement("p");
+p.textContent=x.date+" | "+x.asset+" | "+x.direction+" | "+money(x.net);
+$("history").append(p);
 });
+$("save").disabled=!storageOK||records.length>=30||balance<10||records.some(x=>x.date===today());
+$("notice").textContent=!storageOK?"Armazenamento indisponivel.":$("save").disabled?"Limite operacional atingido.":"";
 }
-el("trade").addEventListener("submit",e=>{
+$("journal").onsubmit=e=>{
 e.preventDefault();
-if(locked())return;
-const result=el("result").value;
-const payout=Number(el("payout").value);
-if(result==="win"&&(!payout||payout<1||payout>100)){
-el("message").textContent="Informe o retorno percentual real.";
+render();
+if($("save").disabled)return;
+const result=$("result").value;
+const raw=$("payout").value;
+const payout=Number(raw);
+if(result==="win"&&(!raw||!Number.isFinite(payout)||payout<0||payout>100)){
+$("notice").textContent="Informe o retorno real.";
 return;
 }
-const profit=result==="win"?Math.round(10*payout)/100:result==="loss"?-10:0;
-const next=[...trades,{date:today(),asset:el("asset").value.trim(),direction:el("direction").value,result,profit}];
+const asset=$("asset").value.trim();
+if(!asset)return;
+const entry={date:today(),asset,direction:$("direction").value,result,net:result==="win"?payout/10:result==="loss"?-10:0};
 try{
-localStorage.setItem(key,JSON.stringify(next));
-trades=next;
-el("message").textContent="Operação registrada com sucesso.";
-el("trade").reset();
-render();
+localStorage.setItem("gmoney_v2",JSON.stringify([...records,entry]));
+records.push(entry);
 }catch(e){
-el("message").textContent="Não foi possível salvar o registro.";
+storageOK=false;
 }
-});
+render();
+};
 render();
 </script>
 </body>
 </html>
-
