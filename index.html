@@ -72,7 +72,8 @@ btn.disabled=false;
 *{box-sizing:border-box}
 body{background:#080d0b;color:#eee;font-family:Arial;margin:0;padding:15px}
 main{max-width:700px;margin:auto}
-header{text-align:center;padding:25px}
+header{text-align:center;padding:clamp(12px,4vw,25px);background:#000}
+.site-brand img{display:block;width:min(100%,360px);height:auto;margin-inline:auto}
 h1{color:#d4af37;letter-spacing:5px;font-size:36px;margin:0}
 h2{color:#d4af37;font-size:19px}
 p,small{color:#aab5ae;line-height:1.6}
@@ -92,7 +93,9 @@ label{display:block;margin-top:10px}
 <body>
 <main>
 <header>
-<h1>GMONEY</h1>
+<div class="site-brand" role="heading" aria-level="1">
+<img src="./assets/gmoney-logo-original.jpeg" alt="GMONEY" width="1536" height="1024" fetchpriority="high">
+</div>
 <p>AI TRADER | V3.0</p>
 <small>ANALISE QUANTITATIVA E GESTAO DE RISCO</small>
 </header>
