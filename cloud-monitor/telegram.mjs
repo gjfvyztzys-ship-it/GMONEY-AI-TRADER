@@ -78,6 +78,8 @@ async function pairChat(env, now, request) {
 }
 
 const experimentalNotice = "SINAL EXPERIMENTAL — NÃO VALIDADO — SOMENTE SIMULAÇÃO";
+const directionLabel = direction => direction === 1 ? "🟢⬆️ CALL — ALTA" : "🔴⬇️ PUT — QUEDA";
+const resultLabel = result => ({WIN:"🏆 WIN — VITÓRIA", LOSS:"❌ LOSS — DERROTA", EMPATE:"🤝 EMPATE"})[result] ?? result;
 const quotePrice = new Intl.NumberFormat("pt-BR", {style: "currency", currency: "USD"});
 
 async function sendOnce(env, recipient, id, text, now, request, occurredAt, deadline = Infinity) {
@@ -131,7 +133,7 @@ function experimentalMessages(batch, state, recipient, now) {
     const lines = [];
     for (const [asset, trades] of groupBy(freshEntries, t => t.asset)) {
       const first = trades[0];
-      lines.push(asset + " · " + (first.direction === 1 ? "CALL" : "PUT") + " · " +
+      lines.push(asset + " · " + directionLabel(first.direction) + " · " +
         first.source + " · Ref. " + quotePrice.format(first.entryPrice));
       for (const t of trades) {
         const lab = labs[t.asset + ":M" + t.expirationMinutes];
@@ -149,8 +151,8 @@ function experimentalMessages(batch, state, recipient, now) {
   const results = batch.results.filter(t => fresh(now,t.settledAt) && t.settledAt >= recipient.pairedAt);
   if (results.length) {
     messages.push({kind:"results", occurredAt:Math.min(...results.map(t=>t.settledAt)),
-      text:"Resultados dos laboratórios\n" + experimentalNotice + "\n" + results.map(t =>
-        t.asset + " · M" + t.expirationMinutes + " · " + t.result +
+      text:"📊 Resultados dos laboratórios\n" + experimentalNotice + "\n" + results.map(t =>
+        t.asset + " · M" + t.expirationMinutes + " · " + directionLabel(t.direction) + " · " + resultLabel(t.result) +
         " · Expiração: " + localTime(t.expiresAt) + (Number.isFinite(t.pnl) ? " · " + cash(t.pnl) : "")
       ).join("\n")});
   }
@@ -184,7 +186,7 @@ function dailyMessage(report) {
     : "sem confirmação de alertas";
   const reasons=Object.entries(report.rejections).sort((a,b)=>b[1]-a[1])
     .map(([reason,count])=>reason.replaceAll("_"," ").toLowerCase()+": "+count).join("; ") || "nenhuma";
-  return "Relatório diário · " + report.day + " (Brasília)\n" + experimentalNotice +
+  return  "📊 Relatório diário · " + report.day + " (Brasília)\n" + experimentalNotice +
     "\nSinais por ativo (oportunidades e modalidades): " + signals +
     "\nLatência dos alertas: " + latency + " · sem confirmação: " + report.failures +
     "\nRanking por retorno sobre entradas liquidadas · assertividade observada (WIN/decididas)\n" +
@@ -205,7 +207,7 @@ async function archiveExperimental(state, env, recipient, now, request) {
     const requestedAtMs = Date.now();
     const result = message.deadline && requestedAtMs > message.deadline * 1000
       ? {error:"expired"} : await api(env.TELEGRAM_BOT_TOKEN,"sendMessage",{
-        chat_id:recipient.chatId, text:"GMONEY V24.3 · SIMULAÇÃO\n" + message.text,
+        chat_id:recipient.chatId, text:"🦅 GMONEY V24.3 · SIMULAÇÃO\n" + message.text,
         protect_content:true
       },request);
     const completedAtMs = Date.now();
@@ -227,9 +229,9 @@ export async function notifyTelegram(state, env, now = Math.floor(Date.now() / 1
   const primaryGrouped = await archiveExperimental(state, env, recipient, now, request);
   if (!recipient) return;
 
-  const balance = "\nBanca simulada: " + cash(state.balance);
+  const balance =  "\n💰 Banca simulada: " + cash(state.balance);
   const send = (id, text, occurredAt, deadline) => sendOnce(env, recipient, id,
-    "GMONEY V24.3 · SIMULAÇÃO\n" + text + balance, now, request, occurredAt, deadline);
+    "🦅 GMONEY V24.3 · SIMULAÇÃO\n" + text + balance, now, request, occurredAt, deadline);
   await send("welcome", "Teste de integração: este chat privado foi confirmado.", recipient.pairedAt);
 
   const validation = state.validationV243;
@@ -237,7 +239,7 @@ export async function notifyTelegram(state, env, now = Math.floor(Date.now() / 1
     const boundary = Math.floor(now / 3600) * 3600;
     const start = validation.startedAt;
     const firstHour = Math.floor(start / 3600) * 3600;
-    const protections = "\nProteção: " + (state.blocked || "sem bloqueio");
+    const protections =  "\n🛡️ Proteção: " + (state.blocked || "sem bloqueio");
     if (boundary === firstHour && now - start <= 420) {
       await send("v24.3:startup", "Relatório de funcionamento · início da validação M5, M10 e M15" +
         "\nInício da validação (Brasília): " + localTime(start) + protections, start);
@@ -256,7 +258,7 @@ export async function notifyTelegram(state, env, now = Math.floor(Date.now() / 1
 
   const trade = state.trades.at(-1);
   if (!trade) return;
-  const direction = trade.direction === 1 ? "CALL" : "PUT";
+  const direction = directionLabel(trade.direction);
   const expiration = trade.expirationMinutes ?? 15;
   const details = (trade.asset ?? "BTC/USD") + " · " + direction + " · M" + expiration + " (Brasília)\nEntrada: " +
     localTime(trade.observedAt) + "\nExpiração: " + localTime(trade.expiresAt);
@@ -268,7 +270,7 @@ export async function notifyTelegram(state, env, now = Math.floor(Date.now() / 1
   }
   if (["WIN", "LOSS", "EMPATE"].includes(trade.result) && fresh(now, trade.settledAt) &&
       trade.settledAt >= recipient.pairedAt && now - trade.expiresAt <= 420) {
-    await send(trade.id + ":result", "Resultado: " + trade.result + "\n" + details +
+    await send(trade.id + ":result", "Resultado: " + resultLabel(trade.result) + "\n" + details +
       "\nVariação: " + cash(trade.pnl), trade.settledAt);
   }
   if (state.blocked && fresh(now, trade.settledAt) && trade.settledAt >= recipient.pairedAt) {
