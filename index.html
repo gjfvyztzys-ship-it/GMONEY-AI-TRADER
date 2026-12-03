@@ -1,4 +1,28 @@
-
+<script>
+window.addEventListener("DOMContentLoaded",()=>{
+const cards=document.querySelectorAll(".card");
+const card=[...cards].find(c=>c.textContent.includes("Motor de análise"));
+if(!card)return;
+const btn=document.createElement("button");
+btn.textContent="Verificar conexão com mercado";
+const msg=document.createElement("p");
+card.append(btn,msg);
+btn.onclick=async()=>{
+btn.disabled=true;
+msg.textContent="Verificando conexão...";
+try{
+const r=await fetch("https://api.coinbase.com/v2/prices/BTC-USD/spot");
+if(!r.ok)throw Error();
+const d=await r.json();
+msg.textContent="BTC/USD: $"+d.data.amount+" | "+new Date().toLocaleTimeString("pt-BR");
+}catch(e){
+msg.textContent="Fonte indisponível.";
+}finally{
+btn.disabled=false;
+}
+};
+});
+</script>
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
