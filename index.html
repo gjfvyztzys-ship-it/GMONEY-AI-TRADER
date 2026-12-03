@@ -4508,6 +4508,104 @@ render();
 });
 </script>
 <script>
-window.addEventListener("DOMContentLoaded",()=>{const card=document.createElement("div");card.className="card";card.innerHTML='<h2>Monitor na nuvem V23</h2><p>Requer Worker Cloudflare ativo e KV AUDIT. Nao confundir com scanner local.</p><input id="cloudurl" placeholder="https://gmoney-cloud-monitor....workers.dev"><button id="cloudcheck">Consultar nuvem</button><button id="cloudexport" disabled>Exportar auditoria JSON</button><pre id="cloudout" style="white-space:pre-wrap">Nuvem ainda nao verificada.</pre>';document.querySelector("header").after(card);const get=id=>document.getElementById(id);let data=null;get("cloudurl").value=localStorage.getItem("gmoney_cloud_url")||"";get("cloudcheck").onclick=async()=>{try{const u=new URL(get("cloudurl").value);if(u.protocol!=="https:"||!u.hostname.endsWith(".workers.dev"))throw Error("Informe URL HTTPS do Worker");localStorage.setItem("gmoney_cloud_url",u.origin);const r=await fetch(u.origin+"/status",{cache:"no-store"});if(!r.ok)throw Error("HTTP "+r.status);data=await r.json();const w=data.rows.filter(x=>x.result==="WIN").length,l=data.rows.filter(x=>x.result==="LOSS").length;get("cloudout").textContent=(data.lastRun?"Ultima coleta: "+new Date(data.lastRun*1000).toISOString():"Nenhuma coleta confirmada")+"\nSinais: "+data.rows.length+" | "+w+"W/"+l+"L | verificacoes "+data.checks.length;get("cloudexport").disabled=false;}catch(e){get("cloudout").textContent="Nuvem nao verificada: "+e.message;}};get("cloudexport").onclick=()=>{if(!data)return;const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="GMONEY-V23-CLOUD.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};});
+window.addEventListener("DOMContentLoaded", () => {
+  const workerUrl = "https://gmoney-ia-worker.ttg498pwp2.workers.dev";
+  const card = document.createElement("div");
+  card.className = "card";
+  card.innerHTML = `
+    <h2>Monitor na nuvem V23</h2>
+    <p>Monitoramento simulado</p>
+    <p id="cloudstatus" role="status">Conectando ao Worker…</p>
+    <pre id="cloudout" style="white-space:pre-wrap"></pre>
+    <button id="cloudexport" disabled>Exportar auditoria JSON</button>
+    <details>
+      <summary>Conexão manual</summary>
+      <label for="cloudurl">Endereço do Worker</label>
+      <input id="cloudurl" type="url">
+      <button id="cloudcheck">Consultar nuvem</button>
+    </details>`;
+  document.querySelector("header").after(card);
+
+  const get = id => document.getElementById(id);
+  const status = get("cloudstatus");
+  const output = get("cloudout");
+  const input = get("cloudurl");
+  const check = get("cloudcheck");
+  const exportButton = get("cloudexport");
+  let data = null;
+  input.value = workerUrl;
+  try {
+    input.value = localStorage.getItem("gmoney_cloud_url") || workerUrl;
+  } catch {}
+
+  async function consultar(address) {
+    status.textContent = "Conectando ao Worker…";
+    output.textContent = "";
+    check.disabled = true;
+    exportButton.disabled = true;
+    data = null;
+
+    try {
+      const url = new URL(address);
+      if (url.protocol !== "https:" || !url.hostname.endsWith(".workers.dev")) {
+        throw Error("Informe a URL HTTPS do Worker");
+      }
+      const response = await fetch(url.origin + "/status", {
+        cache: "no-store",
+        signal: AbortSignal.timeout(10000)
+      });
+      if (!response.ok) throw Error("HTTP " + response.status);
+      const audit = await response.json();
+      if (!Array.isArray(audit.rows) || !Array.isArray(audit.checks) ||
+          (audit.lastRun != null && !Number.isFinite(audit.lastRun))) {
+        throw Error("Resposta inválida do Worker");
+      }
+      const wins = audit.rows.filter(row => row.result === "WIN").length;
+      const losses = audit.rows.filter(row => row.result === "LOSS").length;
+      const lastRun = audit.lastRun
+        ? new Date(audit.lastRun * 1000).toLocaleString("pt-BR", {
+            timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "medium"
+          }) + " (Brasília)"
+        : "Ainda sem coleta confirmada";
+      output.textContent = [
+        "Última coleta: " + lastRun,
+        "Total de verificações: " + audit.checks.length,
+        "Sinais registrados: " + audit.rows.length + " | " + wins + "W/" + losses + "L"
+      ].join("\n");
+      status.textContent = "Conectado ao Worker";
+      data = audit;
+      exportButton.disabled = false;
+      return url.origin;
+    } catch (error) {
+      status.textContent = "Falha na conexão com o Worker";
+      output.textContent = error.name === "TimeoutError"
+        ? "Tempo limite de conexão excedido."
+        : error.message;
+      return null;
+    } finally {
+      check.disabled = false;
+    }
+  }
+
+  check.onclick = async () => {
+    const origin = await consultar(input.value);
+    if (origin) {
+      try { localStorage.setItem("gmoney_cloud_url", origin); } catch {}
+    }
+  };
+  exportButton.onclick = () => {
+    if (!data) return;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {
+      type: "application/json"
+    }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "GMONEY-V23-CLOUD.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  consultar(workerUrl);
+});
 </script></body>
 </html>
