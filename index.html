@@ -721,5 +721,184 @@ x.ativo+" | "+x.min+" minutos"+
 });
 </script>
 
+<script>
+window.addEventListener("DOMContentLoaded",()=>{
+const card=document.createElement("div");
+card.className="card";
+card.innerHTML=`
+<h2>GMONEY V10.0</h2>
+<p>Motor de pesquisa quantitativa</p>
+<p>90 dias | 3 ativos | 5 estrategias</p>
+<p>Limite: uma operacao simulada por dia</p>
+<button id="gm10">Iniciar pesquisa avancada</button>
+<pre id="gm10out" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>
+<small>Pesquisa experimental. Sem ordens reais.</small>
+`;
+const header=document.querySelector("header");
+if(header)header.after(card);
+else document.body.prepend(card);
+if(header){
+for(const el of header.querySelectorAll("p,h1,h2,span")){
+if(el.textContent.includes("V8.0"))
+el.textContent=el.textContent.replace("V8.0","V10.0");
+}
+}
+const btn=document.getElementById("gm10");
+const out=document.getElementById("gm10out");
+
+async function carregar(ativo){
+const fim=Math.floor(Date.now()/300000)*300000;
+const ini=fim-90*86400000;
+const mapa=new Map();
+for(let t=ini;t<fim;t+=299*300000){
+const end=Math.min(t+299*300000,fim);
+const url="https://api.exchange.coinbase.com/products/"+ativo+"-USD/candles?granularity=300&start="+new Date(t).toISOString()+"&end="+new Date(end).toISOString();
+const r=await fetch(url);
+if(!r.ok)throw Error("HTTP "+r.status);
+for(const c of await r.json()){
+if(c[0]*1000>=ini&&c[0]*1000<fim)
+mapa.set(c[0],c);
+}
+out.textContent="Carregando "+ativo+"\nVelas: "+mapa.size;
+await new Promise(r=>setTimeout(r,400));
+}
+return [...mapa.values()].sort((a,b)=>a[0]-b[0]);
+}
+
+function ema(p,n){
+let e=p[0];
+return p.map(v=>e=e+(v-e)*2/(n+1));
+}
+
+function indicadores(c){
+const p=c.map(x=>x[4]);
+const e12=ema(p,12);
+const e26=ema(p,26);
+const e50=ema(p,50);
+const mac=e12.map((v,i)=>v-e26[i]);
+const sig=ema(mac,9);
+let g=0,l=0;
+const rsi=p.map((v,i)=>{
+if(!i)return 50;
+const d=v-p[i-1];
+g=(g*13+Math.max(d,0))/14;
+l=(l*13+Math.max(-d,0))/14;
+return g+l?100*g/(g+l):50;
+});
+return p.map((v,i)=>{
+if(i<100)return [0,0,0,0,0];
+const janela=p.slice(i-19,i+1);
+const media=janela.reduce((a,b)=>a+b,0)/20;
+const dp=Math.sqrt(janela.reduce((a,b)=>a+(b-media)**2,0)/20);
+const vol=c.slice(i-20,i).reduce((a,b)=>a+b[5],0)/20;
+const forte=c[i][5]>vol*1.3;
+const tendencia=e12[i]>e26[i]&&v>e50[i]?1:
+e12[i]<e26[i]&&v<e50[i]?-1:0;
+const r=rsi[i];
+const m=mac[i]>sig[i]?1:-1;
+return [
+r<40&&m===1?1:r>60&&m===-1?-1:0,
+v<media-2*dp?1:v>media+2*dp?-1:0,
+tendencia&&m===tendencia?tendencia:0,
+forte&&tendencia===m?m:0,
+dp/media>.001&&tendencia===m&&
+((m===1&&r>50&&r<65)||(m===-1&&r<50&&r>35))?m:0
+];
+});
+}
+
+const nomes=[
+"RSI + MACD",
+"Bollinger",
+"Tendencia EMA",
+"Tendencia + Volume",
+"Confluencia"
+];
+
+function simular(c,s,k,h,inicio,fim){
+let w=0,l=0,e=0,seq=0,max=0;
+let saldo=300,pico=300,dd=0,dia="";
+for(let i=Math.max(100,inicio);i+h<fim;i++){
+if(!s[i][k])continue;
+if(c[i+h][0]-c[i][0]!==h*300)continue;
+const hoje=new Date(c[i][0]*1000+300000-10800000).toISOString().slice(0,10);
+if(hoje===dia)continue;
+if(saldo<10)break;
+dia=hoje;
+const real=Math.sign(c[i+h][4]-c[i][4]);
+if(!real)e++;
+else if(real===s[i][k]){
+w++;seq=0;saldo+=8.5;
+}else{
+l++;seq++;saldo-=10;
+max=Math.max(max,seq);
+}
+pico=Math.max(pico,saldo);
+dd=Math.max(dd,pico-saldo);
+}
+const n=w+l;
+return {n,w,l,e,max,dd,saldo,
+lucro:saldo-300,
+taxa:n?100*w/n:0};
+}
+
+btn.onclick=async()=>{
+btn.disabled=true;
+const candidatos=[],erros=[];
+try{
+for(const ativo of ["BTC","ETH","SOL"]){
+try{
+const c=await carregar(ativo);
+const s=indicadores(c);
+const a=Math.floor(c.length*.5);
+const b=Math.floor(c.length*.75);
+for(let k=0;k<nomes.length;k++){
+for(const h of [1,2,3]){
+const treino=simular(c,s,k,h,0,a);
+const valid=simular(c,s,k,h,a,b);
+candidatos.push({ativo,k,h,treino,valid,c,s});
+}
+}
+}catch(e){erros.push(ativo+": "+e.message);}
+}
+const elegiveis=candidatos.filter(x=>
+x.treino.n>=20&&x.valid.n>=15&&
+x.treino.lucro>0&&x.valid.lucro>0);
+elegiveis.sort((a,b)=>b.valid.lucro-a.valid.lucro);
+let texto="Configuracoes avaliadas: "+candidatos.length;
+texto+="\nCandidatos preliminares: "+elegiveis.length;
+if(elegiveis.length){
+const x=elegiveis[0];
+const t=simular(x.c,x.s,x.k,x.h,
+Math.floor(x.c.length*.75),x.c.length);
+texto+="\n\nCANDIDATO SELECIONADO";
+texto+="\n"+x.ativo+" | "+x.h*5+" minutos";
+texto+="\n"+nomes[x.k];
+texto+="\nTreino: "+x.treino.taxa.toFixed(2)+"%";
+texto+="\nValidacao: "+x.valid.taxa.toFixed(2)+"%";
+texto+="\n\nTESTE FINAL";
+texto+="\nOperacoes: "+t.n;
+texto+="\nAcertos: "+t.taxa.toFixed(2)+"%";
+texto+="\nVitorias: "+t.w+" | Perdas: "+t.l;
+texto+="\nEmpates: "+t.e;
+texto+="\nPerdas consecutivas: "+t.max;
+texto+="\nQueda maxima: R$ "+t.dd.toFixed(2);
+texto+="\nSaldo final: R$ "+t.saldo.toFixed(2);
+texto+="\nAMOSTRA INSUFICIENTE PARA USO REAL";
+}else{
+texto+="\n\nNENHUMA ESTRATEGIA APROVADA NA TRIAGEM";
+}
+texto+="\n\n50% treino | 25% validacao | 25% teste";
+texto+="\nBanca simulada R$300 por etapa";
+texto+="\nEntrada R$10 | Payout hipotetico 85%";
+texto+="\nUma operacao por dia por configuracao";
+texto+="\nDados Coinbase. Nao valida OTC.";
+out.textContent=texto+"\n"+erros.join("\n");
+}catch(e){out.textContent=e.message;}
+finally{btn.disabled=false;}
+};
+});
+</script>
+
 </body>
 </html>
