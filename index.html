@@ -3735,7 +3735,7 @@ window.addEventListener("DOMContentLoaded",()=>{
 const card=document.createElement("div");
 card.className="card";
 card.innerHTML=`
-<h2>Pesquisa seletiva — V20.0</h2>
+<h2>Pesquisa seletiva — V21.0</h2>
 <p>Protecao de capital | Pesquisa seletiva</p><p>Somente simulacao. Nenhuma autorizacao para operar real.</p>
 <p>Walk-forward | Gestao de banca | Diario</p>
 <p>Banca inicial: R$300</p>
@@ -3753,7 +3753,7 @@ const header=document.querySelector("header");
 if(header){
 header.after(card);
 for(const el of header.querySelectorAll("p,h1,h2,span")){
-el.textContent=el.textContent.replace(/V\d+(?:\.\d+)?/g,"V20.0");
+el.textContent=el.textContent.replace(/V\d+(?:\.\d+)?/g,"V21.0");
 }
 }else document.body.prepend(card);
 
@@ -4134,6 +4134,34 @@ texto+="\n\nLABORATORIO BTC CONGELADO — RETROSPECTIVO, NAO INEDITO";
 texto+="\nSaldo protegido R$"+saldoFix.toFixed(2)+" | "+fw+"W / "+fl+"L | queda R$"+ddFix.toFixed(2)+" | sequencia "+maxFix+" | bloqueio "+(stopFix?"SIM":"NAO");
 for(const [mes,m] of Object.entries(meses))texto+="\n"+mes+" | sinais historicos "+m.w+"W/"+m.l+"L/"+m.e+"E | bruto R$"+(8.5*m.w-10*m.l).toFixed(2)+" | executadas com protecao "+m.executadas+" | liquido protegido R$"+m.net.toFixed(2);
 texto+="\nParametros escolhidos apos observar este historico. Nao constitui teste independente.";
+texto+="\n\nGESTAO ADAPTATIVA — CENARIOS RETROSPECTIVOS, NAO OTIMIZAR PELO VENCEDOR";
+for(const pct of [.005,.01,.02,1/30]){
+for(const pausa of [0,7]){
+let saldo=300,pico=300,dd=0,seq=0,maxSeq=0,ate=0,permanente=false,n=0,wins=0,losses=0,mesAtual="",semAtual=0,baseMes=300,baseSem=300,stopMes=false,stopSem=false;
+const mm={};let skip=0;
+for(const o of fix.ops){
+if(o.inicio<inicioSimulacao||o.fim>=ultimo)continue;
+const mes=new Date((o.inicio-10800)*1000).toISOString().slice(0,7),sem=Math.floor((o.dia+3)/7);
+if(mes!==mesAtual){mesAtual=mes;baseMes=saldo;stopMes=false;}
+if(sem!==semAtual){semAtual=sem;baseSem=saldo;stopSem=false;}
+const m=mm[mes]??={net:0,n:0};
+if(permanente||o.dia<ate||stopMes||stopSem){skip++;continue;}
+const stake=Math.floor(saldo*pct*100)/100;
+if(stake<=0){skip++;continue;}
+const delta=o.resultado===1?stake*.85:o.resultado===-1?-stake:0;
+saldo+=delta;m.net+=delta;m.n++;n++;
+if(o.resultado===1){wins++;seq=0;}else if(o.resultado===-1){losses++;seq++;maxSeq=Math.max(maxSeq,seq);}
+pico=Math.max(pico,saldo);dd=Math.max(dd,(pico-saldo)/pico);
+if((pico-saldo)/pico>=.10)permanente=true;
+if(saldo<=baseMes*.94)stopMes=true;
+if(saldo<=baseSem*.97)stopSem=true;
+if(seq>=3){if(pausa){ate=o.dia+pausa+1;seq=0;}else permanente=true;}
+}
+texto+="\n"+(pct*100).toFixed(2)+"% | "+(pausa?"pausa 7 dias":"bloqueio definitivo")+" | saldo R$"+saldo.toFixed(2)+" | retorno "+((saldo/300-1)*100).toFixed(2)+"% | DD "+(dd*100).toFixed(2)+"% | "+wins+"W/"+losses+"L | puladas "+skip+" | seq "+maxSeq;
+for(const [mes,m] of Object.entries(mm))texto+="\n  "+mes+" | "+m.n+" ops | R$"+m.net.toFixed(2);
+}
+}
+texto+="\nLimites: queda global 10%, perda semanal 3%, mensal 6%; avaliados apos cada operacao, podem ultrapassar o limite. Valores fracionarios hipoteticos, sem minimo da corretora. Nenhum modelo aprovado.";
 texto+="\n\nROBUSTEZ FORA DA AMOSTRA";
 texto+="\nIC Wilson nominal 95%: "+(n?(100*(centro-margem)/den).toFixed(2)+"% a "+(100*(centro+margem)/den).toFixed(2)+"%":"Sem amostra");
 for(const payout of [.70,.80,.85,.90]) texto+="\nPayout "+Math.round(payout*100)+"% | equilibrio "+(100/(1+payout)).toFixed(2)+"% | resultado R$ "+(10*(w*payout-l)).toFixed(2);
@@ -4294,7 +4322,7 @@ new Blob([csv],{type:"text/csv;charset=utf-8"})
 
 const a=document.createElement("a");
 a.href=url;
-a.download="GMONEY-V20-DIARIO.csv";
+a.download="GMONEY-V21-DIARIO.csv";
 a.click();
 setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
@@ -4303,15 +4331,15 @@ setTimeout(()=>URL.revokeObjectURL(url),1000);
 
 <script>
 window.addEventListener("DOMContentLoaded",()=>{
-const keep=new Set(["Projeto de 30 dias","Diario operacional","Historico de operacoes","Disciplina operacional","GMONEY V12.0","Pesquisa seletiva — V20.0"]);
+const keep=new Set(["Projeto de 30 dias","Diario operacional","Historico de operacoes","Disciplina operacional","GMONEY V12.0","Pesquisa seletiva — V21.0"]);
 for(const card of document.querySelectorAll(".card")){
  const h=card.querySelector("h2");
  if(h&&!keep.has(h.textContent.trim())){card.hidden=true;card.style.display="none";}
  if(h?.textContent.trim()==="GMONEY V12.0")h.textContent="Central de dados históricos";
 }
 const header=document.querySelector("header");
-if(header?.querySelector("p"))header.querySelector("p").textContent="AI TRADER | V20.0 — Capital Protection";
-document.title="GMONEY AI TRADER V20";
+if(header?.querySelector("p"))header.querySelector("p").textContent="AI TRADER | V21.0 — Capital Protection";
+document.title="GMONEY AI TRADER V21";
 const demo=document.createElement("div");demo.className="card";
 demo.innerHTML='<h2>Diario prospectivo demonstrativo</h2><p>Registre todos os sinais antes do resultado. Compare cotacoes Coinbase e Pocket Option manualmente. Inicio do protocolo: 03/12/2026; dados anteriores nao sao ineditos.</p><label>Data e hora do sinal (BRT)</label><input id="p20time" type="datetime-local"><label>Direcao</label><select id="p20dir"><option>CALL</option><option>PUT</option></select><label>Cotacao Coinbase</label><input id="p20cb" type="number" step="any"><label>Cotacao Pocket Option demo</label><input id="p20po" type="number" step="any"><button id="p20add">Registrar sinal antes do resultado</button><pre id="p20list" style="white-space:pre-wrap"></pre><div id="p20actions"></div>';
 document.querySelector("main")?.append(demo);
