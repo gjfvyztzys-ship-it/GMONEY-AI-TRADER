@@ -3735,7 +3735,7 @@ window.addEventListener("DOMContentLoaded",()=>{
 const card=document.createElement("div");
 card.className="card";
 card.innerHTML=`
-<h2>Pesquisa seletiva — V18.0</h2>
+<h2>Pesquisa seletiva — V19.0</h2>
 <p>Protecao de capital | Pesquisa seletiva</p><p>Somente simulacao. Nenhuma autorizacao para operar real.</p>
 <p>Walk-forward | Gestao de banca | Diario</p>
 <p>Banca inicial: R$300</p>
@@ -3752,7 +3752,7 @@ const header=document.querySelector("header");
 if(header){
 header.after(card);
 for(const el of header.querySelectorAll("p,h1,h2,span")){
-el.textContent=el.textContent.replace(/V\d+(?:\.\d+)?/g,"V18.0");
+el.textContent=el.textContent.replace(/V\d+(?:\.\d+)?/g,"V19.0");
 }
 }else document.body.prepend(card);
 
@@ -3816,7 +3816,7 @@ const nomes=[
 "Reversao lateral",
 "RSI + MACD",
 "Tendencia + Volume",
-"ADX + Tendencia"
+"ADX + Tendencia", "Bollinger + RSI", "Rompimento + Volume", "Pullback EMA", "Cruzamento EMA", "Tendencia EMA longa (proxy multiescala)"
 ];
 const ativos=["BTC","ETH","SOL"];
 const configs=[];
@@ -3832,6 +3832,7 @@ const p=c.map(v=>v[4]);
 const e12=ema(p,12);
 const e26=ema(p,26);
 const e50=ema(p,50);
+const e150=ema(p,150);
 const mac=e12.map((v,i)=>v-e26[i]);
 const sig=ema(mac,9);
 let g=0,l=0,tr=0,plus=0,minus=0,adx=0;
@@ -3884,9 +3885,12 @@ e12[i]<e26[i]&&v<e50[i]?-1:0;
 
 const m=mac[i]>sig[i]?1:-1;
 
+const prev=c.slice(Math.max(0,i-20),i);
+const hi=Math.max(...prev.map(q=>q[2])),lo=Math.min(...prev.map(q=>q[1]));
+const cross=i>0?(e12[i]>e26[i]&&e12[i-1]<=e26[i-1]?1:e12[i]<e26[i]&&e12[i-1]>=e26[i-1]?-1:0):0;
 sinais.push({
 r,media,dp,adx,atr:tr/v,
-t,m,forte,v
+t,m,forte,v,hi,lo,cross,fast:e12[i],slow:e26[i],long:e150[i],prev:p[i-1]
 });
 }
 return sinais;
@@ -3908,6 +3912,11 @@ return x.t;
 
 if(k===3&&x.adx>=25&&x.t===x.m)
 return x.t;
+if(k===4&&x.adx<25)return x.v<x.media-2*x.dp&&x.r<35?1:x.v>x.media+2*x.dp&&x.r>65?-1:0;
+if(k===5&&x.forte)return x.v>x.hi?1:x.v<x.lo?-1:0;
+if(k===6&&x.adx>=20)return x.t===1&&x.prev<=x.fast&&x.v>x.fast?1:x.t===-1&&x.prev>=x.fast&&x.v<x.fast?-1:0;
+if(k===7)return x.cross;
+if(k===8&&x.adx>=20)return x.t===1&&x.v>x.long&&x.m===1?1:x.t===-1&&x.v<x.long&&x.m===-1?-1:0;
 
 return 0;
 }
@@ -3918,7 +3927,7 @@ for(const ativo of ativos){
 const c=dados[ativo];
 const s=indicadores(c);
 
-for(let k=0;k<4;k++){
+for(let k=0;k<nomes.length;k++){
 for(const h of [1,2,3]){
 for(const f of [0,.0005,.001]){
 for(const horario of [0,1,2,3]){
@@ -4005,12 +4014,14 @@ const fim=Math.min(t+janela,ultimo);
 janelas++;
 
 const candidatos=[];
+const ranking=[];
 const rejeicoes={treinoAmostra:0,treinoLimite:0,validacaoAmostra:0,validacaoLimite:0,validacaoLucro:0};
 const anterior=diario.length;
 
 for(const x of configs){
 const a=avaliar(x,t-255*D,t-30*D);
 const b=avaliar(x,t-30*D,t);
+if(a.n>=60)ranking.push({x,a,b});
 
 if(a.n<60) rejeicoes.treinoAmostra++;
 else if(a.limite<=1/1.70) rejeicoes.treinoLimite++;
@@ -4026,6 +4037,7 @@ score:Math.min(a.limite,b.p)
 }
 
 candidatos.sort((a,b)=>b.score-a.score);
+ranking.sort((u,v)=>v.a.limite-u.a.limite);
 
 if(candidatos.length&&!bloqueado){
   selecionadas++;
@@ -4070,7 +4082,7 @@ hora:new Date((o.inicio-10800)*1000).getUTCHours(),
 }
 
 const lote=diario.slice(anterior);
-relatorios.push({rejeicoes, inicio:new Date(t*1000).toISOString().slice(0,10), candidato:candidatos.length?candidatos[0].x.ativo+" / "+nomes[candidatos[0].x.k]:"Nenhum", w:lote.filter(o=>o.resultado==="WIN").length,l:lote.filter(o=>o.resultado==="LOSS").length,e:lote.filter(o=>o.resultado==="EMPATE").length});
+relatorios.push({ranking:ranking.slice(0,5).map(({x,a,b})=>({nome:x.ativo+" / "+nomes[x.k]+" / "+x.h*5+"min / ATR "+x.f+" / faixa "+x.horario,a,b})),rejeicoes, inicio:new Date(t*1000).toISOString().slice(0,10), candidato:candidatos.length?candidatos[0].x.ativo+" / "+nomes[candidatos[0].x.k]:"Nenhum", w:lote.filter(o=>o.resultado==="WIN").length,l:lote.filter(o=>o.resultado==="LOSS").length,e:lote.filter(o=>o.resultado==="EMPATE").length});
 self.postMessage({
 progresso:60+40*(fim-inicioSimulacao)/(ultimo-inicioSimulacao)
 });
@@ -4112,10 +4124,12 @@ texto+="\n\nRISCO EM 30 DIAS (cenario IID sem bloqueio, nao previsao)";
 if(n){let seed=123456789;const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};let perda=0,queda=0,sequencia=0;const freq=Math.min(1,(n+e)/Math.max(1,dias));for(let j=0;j<5000;j++){let saldo=300,top=300,dd=0,seq=0,max=0;for(let d=0;d<30;d++){if(rand()>freq||saldo<10)continue;const u=rand();if(u<w/(n+e)){saldo+=8.5;seq=0;}else if(u<(w+l)/(n+e)){saldo-=10;seq++;max=Math.max(max,seq);}top=Math.max(top,saldo);dd=Math.max(dd,top-saldo);}if(saldo<300)perda++;if(dd>=60)queda++;if(max>=5)sequencia++;}texto+="\nBanca final abaixo de R$300: "+(perda/50).toFixed(1)+"%\nQueda de R$60 ou mais: "+(queda/50).toFixed(1)+"%\n5 perdas consecutivas ou mais: "+(sequencia/50).toFixed(1)+"%";}else texto+="\nSem amostra para estimar risco.";
 texto+="\n\nDIAGNOSTICO DE REJEICOES (primeiro criterio que falhou)";
 for(const j of relatorios) texto+="\n"+j.inicio+" | treino: amostra "+j.rejeicoes.treinoAmostra+", limite "+j.rejeicoes.treinoLimite+" | validacao: amostra "+j.rejeicoes.validacaoAmostra+", limite "+j.rejeicoes.validacaoLimite+", lucro "+j.rejeicoes.validacaoLucro;
+texto+="\n\nMELHORES CANDIDATOS DE TREINO (exploratorio, nao aprovados automaticamente)";
+for(const j of relatorios){texto+="\n"+j.inicio;for(const q of j.ranking)texto+="\n"+q.nome+" | treino "+q.a.n+" ops, "+(q.a.p*100).toFixed(1)+"%, limite "+(q.a.limite*100).toFixed(1)+"%, R$"+q.a.lucro.toFixed(2)+" | validacao "+q.b.n+" ops, "+(q.b.p*100).toFixed(1)+"%, R$"+q.b.lucro.toFixed(2);}
 texto+="\n\nJANELAS FORA DA AMOSTRA";
 for(const j of relatorios) texto+="\n"+j.inicio+" | "+j.candidato+" | "+j.w+"W / "+j.l+"L / "+j.e+"E | R$ "+(8.5*j.w-10*j.l).toFixed(2);
 texto+="\n\nEntrada simulada na abertura da vela seguinte; sem latencia ou custos adicionais.";
-texto+="\nIntervalo nominal: nao corrige dependencia temporal ou selecao entre 432 configuracoes.";
+texto+="\nIntervalo nominal: nao corrige dependencia temporal ou selecao entre 972 configuracoes.";
 texto+="\nResultados exploratorios; requer teste prospectivo em demonstracao. Nenhuma aprovacao para uso real.";
 texto+="\n\nULTIMAS OPERACOES SIMULADAS";
 
@@ -4260,7 +4274,7 @@ new Blob([csv],{type:"text/csv;charset=utf-8"})
 
 const a=document.createElement("a");
 a.href=url;
-a.download="GMONEY-V18-DIARIO.csv";
+a.download="GMONEY-V19-DIARIO.csv";
 a.click();
 setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
@@ -4269,15 +4283,15 @@ setTimeout(()=>URL.revokeObjectURL(url),1000);
 
 <script>
 window.addEventListener("DOMContentLoaded",()=>{
-const keep=new Set(["Projeto de 30 dias","Diario operacional","Historico de operacoes","Disciplina operacional","GMONEY V12.0","Pesquisa seletiva — V18.0"]);
+const keep=new Set(["Projeto de 30 dias","Diario operacional","Historico de operacoes","Disciplina operacional","GMONEY V12.0","Pesquisa seletiva — V19.0"]);
 for(const card of document.querySelectorAll(".card")){
  const h=card.querySelector("h2");
  if(h&&!keep.has(h.textContent.trim())){card.hidden=true;card.style.display="none";}
  if(h?.textContent.trim()==="GMONEY V12.0")h.textContent="Central de dados históricos";
 }
 const header=document.querySelector("header");
-if(header?.querySelector("p"))header.querySelector("p").textContent="AI TRADER | V18.0 — Capital Protection";
-document.title="GMONEY AI TRADER V18";
+if(header?.querySelector("p"))header.querySelector("p").textContent="AI TRADER | V19.0 — Capital Protection";
+document.title="GMONEY AI TRADER V19";
 const days=document.getElementById("gm12days");
 if(days){days.value="365";for(const o of [...days.options])if(o.value!=="365")o.remove();days.dispatchEvent(new Event("change"));}
 const sync=document.getElementById("gm12start"),run=document.getElementById("gm17run");
