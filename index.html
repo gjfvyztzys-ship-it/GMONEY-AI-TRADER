@@ -1672,5 +1672,505 @@ finalizar();
 });
 </script>
 
+<script>
+window.addEventListener("DOMContentLoaded",()=>{
+const card=document.createElement("div");
+card.className="card";
+card.innerHTML=`
+<h2>GMONEY V13.0</h2>
+<p>Motor de pesquisa adaptativa</p>
+<p>Walk-forward | Gestao de banca | Diario</p>
+<p>Banca inicial: R$300</p>
+<p>Entrada simulada: R$10</p>
+<button id="gm13run">Executar pesquisa adaptativa</button>
+<button id="gm13stop" disabled>Cancelar pesquisa</button>
+<progress id="gm13bar" max="100" value="0"
+style="width:100%;accent-color:#cdae49"></progress>
+<pre id="gm13out" style="white-space:pre-wrap"></pre>
+<button id="gm13export" disabled>Exportar diario CSV</button>
+<small>Pesquisa experimental. Sem ordens reais.</small>
+`;
+const header=document.querySelector("header");
+if(header){
+header.after(card);
+for(const el of header.querySelectorAll("p,h1,h2,span")){
+el.textContent=el.textContent.replace("V12.1","V13.0");
+}
+}else document.body.prepend(card);
+
+const get=id=>document.getElementById(id);
+const btn=get("gm13run");
+const stop=get("gm13stop");
+const out=get("gm13out");
+const bar=get("gm13bar");
+const exp=get("gm13export");
+
+let worker=null;
+let diario=[];
+let cancelado=false;
+
+async function ler(){
+if(window.GMONEY_DATA_V12?.dias===365)
+return window.GMONEY_DATA_V12.dados;
+
+return new Promise((resolve,reject)=>{
+const req=indexedDB.open("GMONEY_CACHE_V11",1);
+req.onupgradeneeded=()=>{
+req.result.createObjectStore("velas");
+};
+req.onerror=()=>reject(Error("Banco indisponivel"));
+req.onsuccess=()=>{
+const db=req.result;
+const mapas={BTC:new Map(),ETH:new Map(),SOL:new Map()};
+const tx=db.transaction("velas","readonly");
+const cursor=tx.objectStore("velas").openCursor();
+cursor.onsuccess=()=>{
+const c=cursor.result;
+if(!c)return;
+for(const a of Object.keys(mapas)){
+if(String(c.key).includes(a+"-USD/candles|300|")){
+for(const v of c.value.dados||[])
+mapas[a].set(v[0],v);
+}
+}
+c.continue();
+};
+tx.oncomplete=()=>{
+db.close();
+const dados={};
+for(const a of Object.keys(mapas))
+dados[a]=[...mapas[a].values()].sort((x,y)=>x[0]-y[0]);
+resolve(dados);
+};
+tx.onerror=()=>{
+db.close();
+reject(Error("Erro de leitura"));
+};
+};
+});
+}
+
+function motor(){
+self.onmessage=ev=>{
+try{
+const dados=ev.data;
+const nomes=[
+"Reversao lateral",
+"RSI + MACD",
+"Tendencia + Volume",
+"ADX + Tendencia"
+];
+const ativos=["BTC","ETH","SOL"];
+const configs=[];
+const dia=t=>Math.floor((t+300-10800)/86400);
+
+function ema(p,n){
+let e=p[0];
+return p.map(v=>e+=(v-e)*2/(n+1));
+}
+
+function indicadores(c){
+const p=c.map(v=>v[4]);
+const e12=ema(p,12);
+const e26=ema(p,26);
+const e50=ema(p,50);
+const mac=e12.map((v,i)=>v-e26[i]);
+const sig=ema(mac,9);
+let g=0,l=0,tr=0,plus=0,minus=0,adx=0;
+let soma=0,sq=0,vol=0;
+const sinais=[];
+
+for(let i=0;i<c.length;i++){
+const v=p[i];
+soma+=v;
+sq+=v*v;
+
+if(i>=20){
+soma-=p[i-20];
+sq-=p[i-20]**2;
+}
+
+if(i){
+const d=v-p[i-1];
+g=(13*g+Math.max(d,0))/14;
+l=(13*l+Math.max(-d,0))/14;
+
+const up=c[i][2]-c[i-1][2];
+const down=c[i-1][1]-c[i][1];
+
+const range=Math.max(
+c[i][2]-c[i][1],
+Math.abs(c[i][2]-p[i-1]),
+Math.abs(c[i][1]-p[i-1]));
+
+tr=(13*tr+range)/14;
+plus=(13*plus+(up>down&&up>0?up:0))/14;
+minus=(13*minus+(down>up&&down>0?down:0))/14;
+
+const dx=plus+minus?
+100*Math.abs(plus-minus)/(plus+minus):0;
+
+adx=(13*adx+dx)/14;
+}
+
+const r=g+l?100*g/(g+l):50;
+const media=soma/20;
+const dp=Math.sqrt(Math.max(0,sq/20-media**2));
+
+const forte=i>=20&&c[i][5]>vol/20*1.3;
+vol+=c[i][5];
+if(i>=20)vol-=c[i-20][5];
+
+const t=e12[i]>e26[i]&&v>e50[i]?1:
+e12[i]<e26[i]&&v<e50[i]?-1:0;
+
+const m=mac[i]>sig[i]?1:-1;
+
+sinais.push({
+r,media,dp,adx,atr:tr/v,
+t,m,forte,v
+});
+}
+return sinais;
+}
+
+function sinal(x,k,f){
+if(x.atr<f)return 0;
+if(k===0&&x.adx<20)
+return x.v<x.media-2*x.dp?1:
+x.v>x.media+2*x.dp?-1:0;
+
+if(k===1)
+return x.r<40&&x.m===1?1:
+x.r>60&&x.m===-1?-1:0;
+
+if(k===2&&x.forte&&x.t===x.m)
+return x.t;
+
+if(k===3&&x.adx>=25&&x.t===x.m)
+return x.t;
+
+return 0;
+}
+
+let feitos=0;
+
+for(const ativo of ativos){
+const c=dados[ativo];
+const s=indicadores(c);
+
+for(let k=0;k<4;k++){
+for(const h of [1,2,3]){
+for(const f of [0,.0005,.001]){
+for(const horario of [0,1,2]){
+const ops=[];
+let ultimo=-Infinity;
+
+for(let i=150;i+h<c.length;i++){
+const d=dia(c[i][0]);
+if(d===ultimo)continue;
+
+const hora=new Date(
+(c[i][0]+300-10800)*1000
+).getUTCHours();
+
+if(horario===1&&(hora<8||hora>=16))continue;
+if(horario===2&&hora<16)continue;
+
+const dir=sinal(s[i],k,f);
+if(!dir)continue;
+
+if(c[i+h][0]-c[i][0]!==h*300)continue;
+
+ultimo=d;
+
+const real=Math.sign(c[i+h][4]-c[i][4]);
+
+ops.push({
+dia:d,
+inicio:c[i][0]+300,
+fim:c[i+h][0]+300,
+resultado:!real?0:real===dir?1:-1
+});
+}
+
+configs.push({ativo,k,h,f,horario,ops});
+}
+}
+}
+}
+
+feitos++;
+self.postMessage({progresso:feitos*20});
+}
+
+function avaliar(x,a,b){
+let w=0,l=0;
+for(const o of x.ops){
+if(o.inicio<a||o.fim>=b)continue;
+if(o.resultado===1)w++;
+if(o.resultado===-1)l++;
+}
+
+const n=w+l;
+const p=n?w/n:0;
+const z=1.96;
+
+const limite=n?
+(p+z*z/(2*n)-z*Math.sqrt(
+p*(1-p)/n+z*z/(4*n*n)
+))/(1+z*z/n):0;
+
+return {w,l,n,p,limite,lucro:w*8.5-l*10};
+}
+
+const primeiro=Math.max(...ativos.map(a=>dados[a][0][0]));
+const ultimo=Math.min(...ativos.map(a=>
+dados[a][dados[a].length-1][0]))+300;
+
+const D=86400;
+let banca=300,pico=300,dd=0;
+let w=0,l=0,e=0,seq=0,maxSeq=0;
+let janelas=0,selecionadas=0;
+const diario=[];
+const usados=new Set();
+
+for(let t=primeiro+120*D;t<ultimo;t+=30*D){
+const fim=Math.min(t+30*D,ultimo);
+janelas++;
+
+const candidatos=[];
+
+for(const x of configs){
+const a=avaliar(x,t-120*D,t-30*D);
+const b=avaliar(x,t-30*D,t);
+
+if(a.n>=30&&b.n>=10&&
+a.limite>1/1.85&&b.lucro>0){
+candidatos.push({
+x,
+score:a.limite
+});
+}
+}
+
+candidatos.sort((a,b)=>b.score-a.score);
+
+if(!candidatos.length)continue;
+selecionadas++;
+
+const x=candidatos[0].x;
+
+for(const o of x.ops){
+if(o.inicio<t||o.fim>=fim)continue;
+if(usados.has(o.dia))continue;
+if(banca<10)break;
+
+usados.add(o.dia);
+
+if(o.resultado===1){
+banca+=8.5;
+w++;
+seq=0;
+}else if(o.resultado===-1){
+banca-=10;
+l++;
+seq++;
+maxSeq=Math.max(maxSeq,seq);
+}else{
+e++;
+}
+
+pico=Math.max(pico,banca);
+dd=Math.max(dd,pico-banca);
+
+diario.push({
+data:new Date(o.inicio*1000).toISOString(),
+ativo:x.ativo,
+estrategia:nomes[x.k],
+minutos:x.h*5,
+resultado:o.resultado===1?"WIN":
+o.resultado===-1?"LOSS":"EMPATE",
+banca:banca.toFixed(2)
+});
+}
+
+self.postMessage({
+progresso:60+40*(fim-primeiro-120*D)/
+Math.max(1,ultimo-primeiro-120*D)
+});
+}
+
+const n=w+l;
+const taxa=n?100*w/n:0;
+const dias=Math.ceil((ultimo-primeiro-120*D)/D);
+
+let texto="CONFIGURACOES: "+configs.length;
+texto+="\nJanelas avaliadas: "+janelas;
+texto+="\nJanelas com candidato: "+selecionadas;
+
+texto+="\n\nSIMULACAO WALK-FORWARD";
+texto+="\nBanca inicial: R$300.00";
+texto+="\nBanca final: R$"+banca.toFixed(2);
+texto+="\nResultado: R$"+(banca-300).toFixed(2);
+texto+="\nRetorno: "+((banca-300)/3).toFixed(2)+"%";
+
+texto+="\n\nOperacoes: "+(n+e);
+texto+="\nVitorias: "+w;
+texto+="\nPerdas: "+l;
+texto+="\nEmpates: "+e;
+texto+="\nAcertos: "+taxa.toFixed(2)+"%";
+texto+="\nPerdas consecutivas: "+maxSeq;
+texto+="\nQueda maxima: R$"+dd.toFixed(2);
+texto+="\nDias sem operacao (aprox.): "+
+Math.max(0,dias-usados.size);
+
+texto+="\n\nULTIMAS OPERACOES SIMULADAS";
+
+for(const o of diario.slice(-10)){
+texto+="\n"+o.data.slice(0,10)+
+" | "+o.ativo+
+" | "+o.resultado+
+" | R$"+o.banca;
+}
+
+texto+="\n\nPayout hipotetico: 85%.";
+texto+="\nSelecao mensal com dados anteriores.";
+texto+="\nMaximo de uma operacao por dia.";
+texto+="\nSem martingale.";
+texto+="\nHistorico Coinbase, nao Pocket Option.";
+texto+="\nPesquisa exploratoria. Sem ordens reais.";
+
+self.postMessage({
+progresso:100,
+resultado:texto,
+diario
+});
+
+}catch(e){
+self.postMessage({erro:e.message});
+}
+};
+}
+
+function finalizar(){
+if(worker){
+worker.terminate();
+worker=null;
+}
+btn.disabled=false;
+stop.disabled=true;
+}
+
+stop.onclick=()=>{
+cancelado=true;
+if(worker){
+finalizar();
+out.textContent+="\nPesquisa cancelada.";
+}else{
+stop.disabled=true;
+out.textContent+="\nCancelando leitura...";
+}
+};
+
+btn.onclick=async()=>{
+btn.disabled=true;
+stop.disabled=false;
+exp.disabled=true;
+cancelado=false;
+diario=[];
+bar.value=0;
+const inicio=performance.now();
+out.textContent="Lendo historico local...";
+
+try{
+const dados=await ler();
+if(cancelado){finalizar();return;}
+
+const ativos=["BTC","ETH","SOL"];
+
+if(ativos.some(a=>!dados[a]?.length))
+throw Error("Sincronize 365 dias na V12.");
+
+const fim=Math.min(...ativos.map(a=>
+dados[a][dados[a].length-1][0]))+300;
+
+const ini=fim-365*86400;
+
+for(const a of ativos){
+dados[a]=dados[a].filter(c=>c[0]>=ini&&c[0]<fim);
+
+if(dados[a].length!==105120||
+dados[a].some((c,i)=>c[0]!==ini+i*300))
+throw Error("Historico incompleto: "+a);
+}
+
+out.textContent="315.360 velas carregadas.\nExecutando pesquisa adaptativa...";
+
+const blob=new Blob(
+["("+motor.toString()+")();"],
+{type:"application/javascript"}
+);
+
+const url=URL.createObjectURL(blob);
+worker=new Worker(url);
+URL.revokeObjectURL(url);
+
+worker.onmessage=e=>{
+const d=e.data;
+if(d.progresso!==undefined)
+bar.value=d.progresso;
+
+if(d.erro){
+out.textContent=d.erro;
+finalizar();
+}else if(d.resultado){
+diario=d.diario||[];
+exp.disabled=!diario.length;
+
+out.textContent=d.resultado+
+"\n\nTempo total: "+
+((performance.now()-inicio)/1000).toFixed(1)+
+" segundos";
+
+finalizar();
+}
+};
+
+worker.onerror=e=>{
+out.textContent="Erro: "+e.message;
+finalizar();
+};
+
+worker.postMessage(dados);
+
+}catch(e){
+out.textContent=e.message;
+finalizar();
+}
+};
+
+exp.onclick=()=>{
+const csv=[
+"Data;Ativo;Estrategia;Minutos;Resultado;Banca",
+...diario.map(o=>[
+o.data,o.ativo,o.estrategia,
+o.minutos,o.resultado,o.banca
+].join(";"))
+].join("\n");
+
+const url=URL.createObjectURL(
+new Blob([csv],{type:"text/csv;charset=utf-8"})
+);
+
+const a=document.createElement("a");
+a.href=url;
+a.download="GMONEY-V13-DIARIO.csv";
+a.click();
+setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+});
+</script>
+
 </body>
 </html>
