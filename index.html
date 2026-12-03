@@ -3735,7 +3735,7 @@ window.addEventListener("DOMContentLoaded",()=>{
 const card=document.createElement("div");
 card.className="card";
 card.innerHTML=`
-<h2>Pesquisa seletiva — V21.0</h2>
+<h2>Pesquisa seletiva — V22.0</h2>
 <p>Protecao de capital | Pesquisa seletiva</p><p>Somente simulacao. Nenhuma autorizacao para operar real.</p>
 <p>Walk-forward | Gestao de banca | Diario</p>
 <p>Banca inicial: R$300</p>
@@ -3753,7 +3753,7 @@ const header=document.querySelector("header");
 if(header){
 header.after(card);
 for(const el of header.querySelectorAll("p,h1,h2,span")){
-el.textContent=el.textContent.replace(/V\d+(?:\.\d+)?/g,"V21.0");
+el.textContent=el.textContent.replace(/V\d+(?:\.\d+)?/g,"V22.0");
 }
 }else document.body.prepend(card);
 
@@ -4322,7 +4322,7 @@ new Blob([csv],{type:"text/csv;charset=utf-8"})
 
 const a=document.createElement("a");
 a.href=url;
-a.download="GMONEY-V21-DIARIO.csv";
+a.download="GMONEY-V22-DIARIO.csv";
 a.click();
 setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
@@ -4331,15 +4331,15 @@ setTimeout(()=>URL.revokeObjectURL(url),1000);
 
 <script>
 window.addEventListener("DOMContentLoaded",()=>{
-const keep=new Set(["Projeto de 30 dias","Diario operacional","Historico de operacoes","Disciplina operacional","GMONEY V12.0","Pesquisa seletiva — V21.0"]);
+const keep=new Set(["Projeto de 30 dias","Diario operacional","Historico de operacoes","Disciplina operacional","GMONEY V12.0","Pesquisa seletiva — V22.0"]);
 for(const card of document.querySelectorAll(".card")){
  const h=card.querySelector("h2");
  if(h&&!keep.has(h.textContent.trim())){card.hidden=true;card.style.display="none";}
  if(h?.textContent.trim()==="GMONEY V12.0")h.textContent="Central de dados históricos";
 }
 const header=document.querySelector("header");
-if(header?.querySelector("p"))header.querySelector("p").textContent="AI TRADER | V21.0 — Capital Protection";
-document.title="GMONEY AI TRADER V21";
+if(header?.querySelector("p"))header.querySelector("p").textContent="AI TRADER | V22.0 — Capital Protection";
+document.title="GMONEY AI TRADER V22";
 const demo=document.createElement("div");demo.className="card";
 demo.innerHTML='<h2>Diario prospectivo demonstrativo</h2><p>Registre todos os sinais antes do resultado. Compare cotacoes Coinbase e Pocket Option manualmente. Inicio do protocolo: 03/12/2026; dados anteriores nao sao ineditos.</p><label>Data e hora do sinal (BRT)</label><input id="p20time" type="datetime-local"><label>Direcao</label><select id="p20dir"><option>CALL</option><option>PUT</option></select><label>Cotacao Coinbase</label><input id="p20cb" type="number" step="any"><label>Cotacao Pocket Option demo</label><input id="p20po" type="number" step="any"><button id="p20add">Registrar sinal antes do resultado</button><pre id="p20list" style="white-space:pre-wrap"></pre><div id="p20actions"></div>';
 document.querySelector("main")?.append(demo);
@@ -4351,6 +4351,160 @@ const days=document.getElementById("gm12days");
 if(days){days.value="365";for(const o of [...days.options])if(o.value!=="365")o.remove();days.dispatchEvent(new Event("change"));}
 const sync=document.getElementById("gm12start"),run=document.getElementById("gm17run");
 if(sync&&run){for(const [first,other] of [[sync,run],[run,sync]])first.addEventListener("click",e=>{if(other.disabled){e.stopImmediatePropagation();alert("Aguarde a tarefa em andamento.");}},true);}
+});
+</script>
+
+<script>
+window.addEventListener("DOMContentLoaded",()=>{
+const panel=document.createElement("div");panel.className="card";
+panel.innerHTML='<h2>Scanner prospectivo BTC — somente demonstracao</h2><p>Coinbase BTC-USD, velas fechadas de 5 minutos. Mantenha a pagina aberta. Sem ordens reais. Nao recupera sinais perdidos como prospectivos.</p><button id="v22start">Iniciar monitoramento</button><button id="v22stop">Parar</button><button id="v22csv">Exportar auditoria CSV</button><pre id="v22status" style="white-space:pre-wrap"></pre><pre id="v22stats" style="white-space:pre-wrap"></pre>';
+const anchor=document.querySelector("header");if(anchor)anchor.after(panel);else document.body.prepend(panel);
+const get=id=>document.getElementById(id);
+function ema(p,n){
+let e=p[0];
+return p.map(v=>e+=(v-e)*2/(n+1));
+}
+
+function indicadores(c){
+const p=c.map(v=>v[4]);
+const e12=ema(p,12);
+const e26=ema(p,26);
+const e50=ema(p,50);
+const e150=ema(p,150);
+const mac=e12.map((v,i)=>v-e26[i]);
+const sig=ema(mac,9);
+let g=0,l=0,tr=0,plus=0,minus=0,adx=0;
+let soma=0,sq=0,vol=0;
+const sinais=[];
+
+for(let i=0;i<c.length;i++){
+const v=p[i];
+soma+=v;
+sq+=v*v;
+
+if(i>=20){
+soma-=p[i-20];
+sq-=p[i-20]**2;
+}
+
+if(i){
+const d=v-p[i-1];
+g=(13*g+Math.max(d,0))/14;
+l=(13*l+Math.max(-d,0))/14;
+
+const up=c[i][2]-c[i-1][2];
+const down=c[i-1][1]-c[i][1];
+
+const range=Math.max(
+c[i][2]-c[i][1],
+Math.abs(c[i][2]-p[i-1]),
+Math.abs(c[i][1]-p[i-1]));
+
+tr=(13*tr+range)/14;
+plus=(13*plus+(up>down&&up>0?up:0))/14;
+minus=(13*minus+(down>up&&down>0?down:0))/14;
+
+const dx=plus+minus?
+100*Math.abs(plus-minus)/(plus+minus):0;
+
+adx=(13*adx+dx)/14;
+}
+
+const r=g+l?100*g/(g+l):50;
+const media=soma/20;
+const dp=Math.sqrt(Math.max(0,sq/20-media**2));
+
+const forte=i>=20&&c[i][5]>vol/20*1.3;
+vol+=c[i][5];
+if(i>=20)vol-=c[i-20][5];
+
+const t=e12[i]>e26[i]&&v>e50[i]?1:
+e12[i]<e26[i]&&v<e50[i]?-1:0;
+
+const m=mac[i]>sig[i]?1:-1;
+
+const prev=c.slice(Math.max(0,i-20),i);
+const hi=Math.max(...prev.map(q=>q[2])),lo=Math.min(...prev.map(q=>q[1]));
+const cross=i>0?(e12[i]>e26[i]&&e12[i-1]<=e26[i-1]?1:e12[i]<e26[i]&&e12[i-1]>=e26[i-1]?-1:0):0;
+sinais.push({
+r,media,dp,adx,atr:tr/v,
+t,m,forte,v,hi,lo,cross,fast:e12[i],slow:e26[i],long:e150[i],prev:p[i-1]
+});
+}
+return sinais;
+}
+
+function sinal(x,k,f){
+if(x.atr<Math.max(f,.0003)||x.atr>.008)return 0;
+if(k<2&&x.adx>=25)return 0;
+if(k===0&&x.adx<20)
+return x.v<x.media-2*x.dp?1:
+x.v>x.media+2*x.dp?-1:0;
+
+if(k===1)
+return x.r<40&&x.m===1?1:
+x.r>60&&x.m===-1?-1:0;
+
+if(k===2&&x.forte&&x.t===x.m)
+return x.t;
+
+if(k===3&&x.adx>=25&&x.t===x.m)
+return x.t;
+if(k===4&&x.adx<25)return x.v<x.media-2*x.dp&&x.r<35?1:x.v>x.media+2*x.dp&&x.r>65?-1:0;
+if(k===5&&x.forte)return x.v>x.hi?1:x.v<x.lo?-1:0;
+if(k===6&&x.adx>=20)return x.t===1&&x.prev<=x.fast&&x.v>x.fast?1:x.t===-1&&x.prev>=x.fast&&x.v<x.fast?-1:0;
+if(k===7)return x.cross;
+if(k===8&&x.adx>=20)return x.t===1&&x.v>x.long&&x.m===1?1:x.t===-1&&x.v<x.long&&x.m===-1?-1:0;
+
+return 0;
+}
+
+
+const key="gmoney_v22_prospective";let state={rows:[],checks:[],last:0};try{const old=JSON.parse(localStorage.getItem(key));if(old&&Array.isArray(old.rows)&&Array.isArray(old.checks))state=old;}catch{}
+let timer=null,busy=false,active=false;
+const save=()=>localStorage.setItem(key,JSON.stringify(state));
+const day=t=>Math.floor((t-10800)/86400);
+function render(){
+let lines=["Sinais registrados: "+state.rows.length+" | verificacoes: "+state.checks.length];
+for(const days of [7,30,90]){
+const rows=state.rows.filter(x=>x.start>=Date.now()/1000-days*86400&&["WIN","LOSS","EMPATE"].includes(x.result));
+const w=rows.filter(x=>x.result==="WIN").length,l=rows.filter(x=>x.result==="LOSS").length;
+lines.push(days+" dias: "+w+"W / "+l+"L | "+(w+l?(100*w/(w+l)).toFixed(2)+"%":"sem amostra"));
+}
+for(const pct of [.005,.01,.02])for(const payout of [.70,.85,.90]){
+let balance=300,peak=300,dd=0,seq=0,until=0,blocked=false,month="",week=0,bm=300,bw=300,sm=false,sw=false,n=0;
+for(const x of state.rows){if(!["WIN","LOSS","EMPATE"].includes(x.result))continue;const d=day(x.start),m=new Date((x.start-10800)*1000).toISOString().slice(0,7),wk=Math.floor((d+3)/7);if(m!==month){month=m;bm=balance;sm=false;}if(wk!==week){week=wk;bw=balance;sw=false;}if(blocked||sm||sw||d<until)continue;const stake=Math.floor(balance*pct*100)/100;if(stake<=0)continue;balance+=x.result==="WIN"?stake*payout:x.result==="LOSS"?-stake:0;n++;if(x.result==="WIN")seq=0;if(x.result==="LOSS")seq++;peak=Math.max(peak,balance);dd=Math.max(dd,1-balance/peak);if(dd>=.10)blocked=true;if(balance<=bm*.94)sm=true;if(balance<=bw*.97)sw=true;if(seq>=3){until=d+8;seq=0;}}
+lines.push((pct*100)+"% | payout "+(payout*100)+"% | R$"+balance.toFixed(2)+" | DD "+(dd*100).toFixed(2)+"% | "+n+" ops");
+}
+for(const x of state.rows.slice(-10))lines.push(new Date(x.start*1000).toISOString()+" | "+x.dir+" | "+x.result);
+get("v22stats").textContent=lines.join("\n");
+}
+async function tick(){
+if(busy||!active)return;busy=true;
+try{
+const now=Math.floor(Date.now()/1000);
+const response=await fetch("https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=300",{cache:"no-store"});
+if(!response.ok)throw Error("Coinbase HTTP "+response.status);
+const raw=await response.json();if(!Array.isArray(raw))throw Error("Resposta invalida");
+const c=raw.filter(v=>Array.isArray(v)&&v.length===6&&v.every(Number.isFinite)&&v[0]+300<=now).sort((a,b)=>a[0]-b[0]);
+if(c.length<151||c.some((v,i)=>i&&v[0]-c[i-1][0]!==300))throw Error("Velas insuficientes ou lacunas");
+const last=c[c.length-1],start=last[0]+300;
+for(const x of state.rows){if(x.result!=="PENDENTE")continue;const entry=c.find(v=>v[0]===x.start),exit=c.find(v=>v[0]===x.start+600);if(entry&&exit){x.entry=entry[3];x.exit=exit[4];const sign=Math.sign(x.exit-x.entry);x.result=!sign?"EMPATE":sign===(x.dir==="CALL"?1:-1)?"WIN":"LOSS";}else if(now>x.start+900+86400)x.result="SEM DADOS";}
+if(start>state.last&&now-start<=60){
+const gap=state.last?Math.max(0,(start-state.last)/300-1):0;
+const hour=new Date((start-10800)*1000).getUTCHours();
+const dir=hour>=16?sinal(indicadores(c).at(-1),4,.0005):0;
+state.checks.push({start,observed:now,gap,signal:dir||0});
+if(dir&&!state.rows.some(x=>day(x.start)===day(start)))state.rows.push({start,observed:now,dir:dir===1?"CALL":"PUT",result:"PENDENTE",entry:null,exit:null});
+state.last=start;
+}
+save();render();get("v22status").textContent="Monitorando | ultima vela fechada: "+new Date(start*1000).toISOString()+" | sinais perdidos nao reconstruidos. Preco de entrada teorico, nao executado.";
+}catch(e){get("v22status").textContent="Falha: "+e.message;}finally{busy=false;}
+}
+get("v22start").onclick=()=>{if(active)return;active=true;tick();timer=setInterval(tick,15000);};
+get("v22stop").onclick=()=>{active=false;clearInterval(timer);get("v22status").textContent="Monitoramento parado.";};
+get("v22csv").onclick=()=>{const csv=["tipo;inicio_utc;observado_utc;direcao;resultado;entrada_teorica;saida;lacunas",...state.rows.map(x=>["sinal",new Date(x.start*1000).toISOString(),new Date(x.observed*1000).toISOString(),x.dir,x.result,x.entry??"",x.exit??"",""].join(";")),...state.checks.map(x=>["verificacao",new Date(x.start*1000).toISOString(),new Date(x.observed*1000).toISOString(),x.signal,"","","",x.gap].join(";"))].join("\n");const url=URL.createObjectURL(new Blob([csv],{type:"text/csv;charset=utf-8"}));const link=document.createElement("a");link.href=url;link.download="GMONEY-V22-PROSPECTIVO.csv";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+render();
 });
 </script>
 </body>
