@@ -75,16 +75,21 @@ async function pairChat(env, now, request) {
   return null;
 }
 
-async function sendOnce(env, recipient, id, text, now, request, occurredAt) {
+const experimentalNotice = "SINAL EXPERIMENTAL — NÃO VALIDADO — SOMENTE SIMULAÇÃO";
+const quotePrice = new Intl.NumberFormat("pt-BR", {style: "currency", currency: "USD"});
+
+async function sendOnce(env, recipient, id, text, now, request, occurredAt, deadline = Infinity) {
+  if (Date.now() > deadline * 1000) return false;
   const key = "v24:telegram:attempt:" + id;
   if (await env.AUDIT.get(key)) return false;
   const options = id === "welcome" ? {} : {expirationTtl: 172800};
   // Reserve before sending. An ambiguous Telegram response must not cause a duplicate.
   await env.AUDIT.put(key, String(now), options);
   const requestedAtMs = Date.now();
-  const result = await api(env.TELEGRAM_BOT_TOKEN, "sendMessage", {
-    chat_id: recipient.chatId, text, protect_content: true
-  }, request);
+  const result = requestedAtMs > deadline * 1000 ? {error: "expired"} :
+    await api(env.TELEGRAM_BOT_TOKEN, "sendMessage", {
+      chat_id: recipient.chatId, text, protect_content: true
+    }, request);
   const completedAtMs = Date.now();
   const confirmed = Number.isSafeInteger(result.value?.message_id) &&
     result.value?.chat?.type === "private" && result.value.chat.id === recipient.chatId;
@@ -97,14 +102,97 @@ async function sendOnce(env, recipient, id, text, now, request, occurredAt) {
   return confirmed;
 }
 
+function fresh(now, time) {
+  return Number.isFinite(time) && now - time >= 0 && now - time <= 120;
+}
+
+function sampleCount(lab) {
+  const decided = lab.trades.filter(t => t.result === "WIN" || t.result === "LOSS").length;
+  return lab.trades.length + " amostras · " + decided + " decididas";
+}
+
+function groupBy(entries, key) {
+  const groups = new Map();
+  for (const entry of entries) {
+    const id = key(entry);
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(entry);
+  }
+  return groups;
+}
+
+async function notifyLabs(state, recipient, now, send) {
+  const labs = Object.values(state.expirationLabsV242 ?? {}).sort((a, b) => a.minutes - b.minutes);
+  const opportunities = [];
+  const results = [];
+  for (const lab of labs) {
+    for (const trade of lab.trades.slice(-2)) {
+      if (trade.result === "PENDENTE" && fresh(now, trade.observedAt) &&
+          trade.observedAt >= recipient.pairedAt && Number.isFinite(trade.validUntil) &&
+          now < trade.expiresAt && now <= trade.validUntil) {
+        opportunities.push({trade, lab});
+      }
+      if (["WIN", "LOSS", "EMPATE", "SEM DADOS"].includes(trade.result) &&
+          fresh(now, trade.settledAt) && trade.settledAt >= recipient.pairedAt &&
+          (trade.result === "SEM DADOS" || now - trade.expiresAt <= 420)) {
+        results.push({trade, lab});
+      }
+    }
+  }
+
+  const primary = state.trades.at(-1);
+  let primaryGrouped = false;
+  for (const [decisionAt, group] of groupBy(opportunities, item => item.trade.decisionAt)) {
+    const first = group[0].trade;
+    const direction = first.direction === 1 ? "CALL" : "PUT";
+    const lines = group.map(({trade, lab}) =>
+      "M" + lab.minutes + " · Expiração: " + localTime(trade.expiresAt) +
+      " · Válido até: " + localTime(trade.validUntil) + " · " + sampleCount(lab));
+    const primaryMatches = primary?.phase === "V24.2" && primary.result === "PENDENTE" &&
+      primary.decisionAt === decisionAt && primary.observedAt === first.observedAt &&
+      now < primary.expiresAt;
+    if (primaryMatches) {
+      primaryGrouped = true;
+      lines.push("Banca principal simulada: M" + primary.expirationMinutes + " selecionada pelo critério estatístico.");
+    }
+    const deadline = Math.min(...group.map(({trade}) => trade.validUntil));
+    await send("v24.2:labs:signal:" + decisionAt,
+      experimentalNotice + "\nBTC/USD · " + direction + " · " + first.source +
+      "\nIdentificação (Brasília): " + localTime(decisionAt) +
+      "\nPreço de referência: " + quotePrice.format(first.entryPrice) + "\n" + lines.join("\n"),
+      first.observedAt, deadline);
+  }
+
+  for (const [id, group] of groupBy(results, ({trade}) =>
+    trade.decisionAt + ":" + Math.floor(trade.settledAt / 300))) {
+    const first = group[0].trade;
+    const lines = group.map(({trade, lab}) => {
+      const settlement = trade.result === "SEM DADOS" ? "sem preço de liquidação" :
+        "Saída: " + quotePrice.format(trade.exitPrice) + " · Resultado: " + cash(trade.pnl);
+      return "M" + lab.minutes + " · " + trade.result + " · Expiração: " +
+        localTime(trade.expiresAt) + " · " + settlement + " · " + sampleCount(lab);
+    });
+    await send("v24.2:labs:result:" + id,
+      "Resultados dos laboratórios · somente simulação\nBTC/USD · " +
+      (first.direction === 1 ? "CALL" : "PUT") + " · " + first.source +
+      "\nIdentificação (Brasília): " + localTime(first.decisionAt) +
+      "\nPreço de referência: " + quotePrice.format(first.entryPrice) + "\n" + lines.join("\n"),
+      first.settledAt);
+  }
+  return primaryGrouped;
+}
+
 export async function notifyTelegram(state, env, now = Math.floor(Date.now() / 1000), request = fetch) {
   if (!env.TELEGRAM_BOT_TOKEN) return;
   const recipient = await env.AUDIT.get(RECIPIENT, "json") || await pairChat(env, now, request);
   if (!Number.isSafeInteger(recipient?.chatId) || recipient.chatId <= 0) return;
 
   const balance = "\nBanca simulada: " + cash(state.balance);
-  const send = (id, text, occurredAt) => sendOnce(env, recipient, id, "GMONEY V24.2 · SIMULAÇÃO\n" + text + balance, now, request, occurredAt);
+  const send = (id, text, occurredAt, deadline) => sendOnce(env, recipient, id,
+    "GMONEY V24.2 · SIMULAÇÃO\n" + text + balance, now, request, occurredAt, deadline);
   await send("welcome", "Teste de integração: este chat privado foi confirmado.", recipient.pairedAt);
+
+  const primaryGrouped = await notifyLabs(state, recipient, now, send);
 
   const validation = state.validationV242;
   if (validation) {
@@ -130,23 +218,22 @@ export async function notifyTelegram(state, env, now = Math.floor(Date.now() / 1
 
   const trade = state.trades.at(-1);
   if (!trade) return;
-  const fresh = time => Number.isFinite(time) && now - time >= 0 && now - time <= 120;
   const direction = trade.direction === 1 ? "CALL" : "PUT";
   const expiration = trade.expirationMinutes ?? 15;
   const details = "BTC/USD · " + direction + " · M" + expiration + " (Brasília)\nEntrada: " +
     localTime(trade.observedAt) + "\nExpiração: " + localTime(trade.expiresAt);
-  if (trade.result === "PENDENTE" && fresh(trade.observedAt) &&
+  if (!primaryGrouped && trade.result === "PENDENTE" && fresh(now, trade.observedAt) &&
       trade.observedAt >= recipient.pairedAt && now < trade.expiresAt &&
       Math.max(now, Math.floor(Date.now() / 1000)) <= (trade.validUntil ?? Infinity)) {
     const validity = trade.validUntil ? "\nVálido até: " + localTime(trade.validUntil) : "";
-    await send(trade.id + ":signal", "Sinal simulado\n" + details + validity, trade.observedAt);
+    await send(trade.id + ":signal", "Sinal simulado\n" + details + validity, trade.observedAt, trade.validUntil);
   }
-  if (["WIN", "LOSS", "EMPATE"].includes(trade.result) && fresh(trade.settledAt) &&
+  if (["WIN", "LOSS", "EMPATE"].includes(trade.result) && fresh(now, trade.settledAt) &&
       trade.settledAt >= recipient.pairedAt && now - trade.expiresAt <= 420) {
     await send(trade.id + ":result", "Resultado: " + trade.result + "\n" + details +
       "\nVariação: " + cash(trade.pnl), trade.settledAt);
   }
-  if (state.blocked && fresh(trade.settledAt) && trade.settledAt >= recipient.pairedAt) {
+  if (state.blocked && fresh(now, trade.settledAt) && trade.settledAt >= recipient.pairedAt) {
     await send(trade.id + ":block", "Bloqueio de segurança: " + state.blocked, trade.settledAt);
   }
 }
