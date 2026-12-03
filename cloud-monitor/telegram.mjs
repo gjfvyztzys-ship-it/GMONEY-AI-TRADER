@@ -75,20 +75,25 @@ async function pairChat(env, now, request) {
   return null;
 }
 
-async function sendOnce(env, recipient, id, text, now, request) {
+async function sendOnce(env, recipient, id, text, now, request, occurredAt) {
   const key = "v24:telegram:attempt:" + id;
   if (await env.AUDIT.get(key)) return;
   const options = id === "welcome" ? {} : {expirationTtl: 172800};
   // Reserve before sending. An ambiguous Telegram response must not cause a duplicate.
   await env.AUDIT.put(key, String(now), options);
+  const requestedAtMs = Date.now();
   const result = await api(env.TELEGRAM_BOT_TOKEN, "sendMessage", {
     chat_id: recipient.chatId, text, protect_content: true
   }, request);
+  const completedAtMs = Date.now();
   const confirmed = Number.isSafeInteger(result.value?.message_id) &&
     result.value?.chat?.type === "private" && result.value.chat.id === recipient.chatId;
   await env.AUDIT.put("v24:telegram:receipt:" + id, JSON.stringify({
-    at: now, result: confirmed ? "sent" : result.error || "unconfirmed"
-  }), options);
+    at: now, result: confirmed ? "sent" : result.error || "unconfirmed",
+    occurredAt, requestedAtMs, completedAtMs,
+    apiLatencyMs: Math.max(0, completedAtMs - requestedAtMs),
+    notificationLatencyMs: confirmed ? Math.max(0, completedAtMs - occurredAt * 1000) : null
+  }));
 }
 
 export async function notifyTelegram(state, env, now = Math.floor(Date.now() / 1000), request = fetch) {
@@ -97,8 +102,8 @@ export async function notifyTelegram(state, env, now = Math.floor(Date.now() / 1
   if (!Number.isSafeInteger(recipient?.chatId) || recipient.chatId <= 0) return;
 
   const balance = "\nBanca simulada: " + cash(state.balance);
-  const send = (id, text) => sendOnce(env, recipient, id, "GMONEY V24 · SIMULAÇÃO\n" + text + balance, now, request);
-  await send("welcome", "Teste de integração: este chat privado foi confirmado.");
+  const send = (id, text, occurredAt) => sendOnce(env, recipient, id, "GMONEY V24 · SIMULAÇÃO\n" + text + balance, now, request, occurredAt);
+  await send("welcome", "Teste de integração: este chat privado foi confirmado.", recipient.pairedAt);
 
   const trade = state.trades.at(-1);
   if (!trade) return;
@@ -108,14 +113,14 @@ export async function notifyTelegram(state, env, now = Math.floor(Date.now() / 1
     "\nExpiração: " + localTime(trade.expiresAt);
   if (trade.result === "PENDENTE" && fresh(trade.observedAt) &&
       trade.observedAt >= recipient.pairedAt && now < trade.expiresAt) {
-    await send(trade.id + ":signal", "Sinal simulado\n" + details);
+    await send(trade.id + ":signal", "Sinal simulado\n" + details, trade.observedAt);
   }
   if (["WIN", "LOSS", "EMPATE"].includes(trade.result) && fresh(trade.settledAt) &&
       trade.settledAt >= recipient.pairedAt && now - trade.expiresAt <= 420) {
     await send(trade.id + ":result", "Resultado: " + trade.result + "\n" + details +
-      "\nVariação: " + cash(trade.pnl));
+      "\nVariação: " + cash(trade.pnl), trade.settledAt);
   }
   if (state.blocked && fresh(trade.settledAt) && trade.settledAt >= recipient.pairedAt) {
-    await send(trade.id + ":block", "Bloqueio de segurança: " + state.blocked);
+    await send(trade.id + ":block", "Bloqueio de segurança: " + state.blocked, trade.settledAt);
   }
 }

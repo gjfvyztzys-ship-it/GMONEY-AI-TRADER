@@ -4623,7 +4623,7 @@ window.addEventListener("DOMContentLoaded", () => {
       .v24 svg {width:100%;max-height:180px;background:#101713}
       .v24 li {margin:.55rem 0;overflow-wrap:anywhere}
     </style>
-    <h2>GMONEY AI TRADER V24</h2>
+    <h2>GMONEY AI TRADER V24.0</h2>
     <p>Automação inteligente e proteção de capital · Simulação</p>
     <p id="v24status" role="status">Conectando ao Worker…</p>
     <p id="v24rules"></p>
@@ -4642,7 +4642,9 @@ window.addEventListener("DOMContentLoaded", () => {
       <ul id="v24failures"></ul>
     </details>
     <button id="v24export" disabled>Exportar auditoria V24 (JSON)</button>`;
-  document.querySelector("header").after(panel);
+  const header = document.querySelector("header");
+  header.querySelector("p").textContent = "AI TRADER | V24.0";
+  header.after(panel);
   const get = id => panel.querySelector("#" + id);
   const status = get("v24status");
   const sync = get("v24export");
@@ -4674,6 +4676,8 @@ window.addEventListener("DOMContentLoaded", () => {
       ["Última coleta (Brasília)", s.lastRun ? date(s.lastRun) : "Aguardando"],
       ["Proteção", s.blocked || "Sem bloqueio"],
       ["Banca atual", money(s.balance)],
+      ["Ajuste de capital", money((s.capitalAdjustments ?? []).reduce((total, event) => total + event.amount, 0))],
+      ["Resultado operacional", money(s.metrics.operationalPnl ?? s.balance - s.initialBalance)],
       ["Drawdown máximo", money(s.drawdown)],
       ["Verificações", s.checks],
       ["Falhas de coleta", s.failureCount],
@@ -4693,7 +4697,11 @@ window.addEventListener("DOMContentLoaded", () => {
       item.append(dt,dd);
       return item;
     }));
-    const balances = [s.initialBalance, ...s.trades.flatMap(t => Number.isFinite(t.balance) ? [t.balance] : [])];
+    const movements = [
+      ...s.trades.filter(t => Number.isFinite(t.balance)).map(t => ({at: t.settledAt, balance: t.balance})),
+      ...(s.capitalAdjustments ?? [])
+    ].sort((a, b) => a.at - b.at);
+    const balances = [s.originalInitialBalance ?? s.initialBalance, ...movements.map(event => event.balance)];
     const min = Math.min(...balances);
     const range = Math.max(1000, Math.max(...balances) - min);
     const points = balances.map((value,i) => [12 + 536 * i / Math.max(1, balances.length - 1),
@@ -4704,7 +4712,8 @@ window.addEventListener("DOMContentLoaded", () => {
     chart.querySelector("circle").setAttribute("cy",points.at(-1)[1]);
     list("v24trades", s.trades.slice(-10).reverse(), t =>
       `${t.direction === 1 ? "CALL" : "PUT"} · entrada ${date(t.observedAt)} a ${price(t.entryPrice)} · expiração ${date(t.expiresAt)}` +
-      (t.exitPrice === undefined ? "" : ` a ${price(t.exitPrice)}`) + ` · ${t.result}`);
+      (t.exitPrice === undefined ? "" : ` a ${price(t.exitPrice)}`) + ` · ${t.result}` +
+      (Number.isFinite(t.signalLatencyMs) ? ` · Latência do sinal: ${(t.signalLatencyMs / 1000).toFixed(1)} s` : ""));
     list("v24failures", s.failures.slice(-10).reverse(), f => `${date(f.observedAt)} · ${f.message}`);
   }
 

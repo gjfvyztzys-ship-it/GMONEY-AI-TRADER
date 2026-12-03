@@ -1,5 +1,8 @@
 const KEY = "v24:state";
-const INITIAL = 30000;
+const ORIGINAL_INITIAL = 30000;
+const INITIAL = 30700;
+const CAPITAL_ADJUSTMENT_ID = "v24-capital-307";
+const CAPITAL_ADJUSTMENT_AT = 1796323886;
 const STAKE = 1000;
 const STRATEGY = "v24.1-btc-reversao-lateral-rsi";
 const SOURCE = "Coinbase Exchange BTC-USD";
@@ -20,10 +23,26 @@ const market = {
 
 function initialState() {
   return {
-    startedAt: null, lastSlot: null, lastRun: null, balance: INITIAL,
-    peak: INITIAL, drawdown: 0, streak: 0, blocked: null,
+    startedAt: null, lastSlot: null, lastRun: null, balance: ORIGINAL_INITIAL,
+    peak: ORIGINAL_INITIAL, drawdown: 0, streak: 0, blocked: null,
     checks: 0, failureCount: 0, missedSlots: 0, failures: [], trades: []
   };
+}
+
+function applyCapitalAdjustment(state) {
+  state.capitalAdjustments ??= [];
+  if (state.capitalAdjustments.some(event => event.id === CAPITAL_ADJUSTMENT_ID)) return state;
+  const amount = INITIAL - ORIGINAL_INITIAL;
+  const previousBalance = state.balance;
+  state.balance += amount;
+  state.peak += amount;
+  state.capitalAdjustments.push({
+    id: CAPITAL_ADJUSTMENT_ID, type: "CAPITAL_ADJUSTMENT",
+    at: Math.max(CAPITAL_ADJUSTMENT_AT, (state.trades.at(-1)?.settledAt ?? 0) + 1),
+    amount, previousBalance, balance: state.balance,
+    reason: "Ajuste autorizado da banca inicial simulada para R$307"
+  });
+  return state;
 }
 
 function payout(env) {
@@ -81,7 +100,7 @@ export async function runV24(event, env, decide, prices = market, clock = Date.n
   const slot = Math.floor(event.scheduledTime / 300000) * 300;
   const now = () => Math.floor(clock() / 1000);
   if (!Number.isFinite(slot) || now() < slot || now() - slot > 120) return;
-  const state = await env.AUDIT.get(KEY, "json") || initialState();
+  const state = applyCapitalAdjustment(await env.AUDIT.get(KEY, "json") || initialState());
   if (state.lastSlot !== null && slot <= state.lastSlot) return;
 
   state.startedAt ??= slot;
@@ -105,7 +124,8 @@ export async function runV24(event, env, decide, prices = market, clock = Date.n
         const quote = await prices.quote();
         const entryPrice = Number(quote.price);
         const quoteAt = Date.parse(quote.time) / 1000;
-        const observedAt = now();
+        const observedAtMs = clock();
+        const observedAt = Math.floor(observedAtMs / 1000);
         if (!(entryPrice > 0) || !Number.isFinite(entryPrice) ||
             !(quoteAt >= slot && quoteAt <= observedAt + 1 && observedAt - quoteAt <= 30) ||
             observedAt - slot > 120) throw Error("Cotação de entrada fora da janela");
@@ -113,6 +133,8 @@ export async function runV24(event, env, decide, prices = market, clock = Date.n
           id: STRATEGY + ":" + day, day, strategy: STRATEGY, source: SOURCE,
           direction, stake: STAKE, payout: percent, decisionAt: slot,
           decisionClose: candles.at(-1)[4], entryPrice, quoteAt, observedAt,
+          signalLatencyMs: Math.max(0, observedAtMs - event.scheduledTime),
+          quoteLatencyMs: Math.max(0, Math.round(observedAtMs - quoteAt * 1000)),
           expiresAt: slot + 900, result: "PENDENTE"
         });
       }
@@ -140,6 +162,7 @@ function metrics(state) {
     (1 + z2 / decided) : 0;
   return {
     wins, losses, ties, decided, minimumSample: 30,
+    operationalPnl: state.balance - INITIAL,
     observedWinRate: decided >= 30 ? rate : null,
     wilson95: decided >= 30 ? [Math.max(0, center-margin), Math.min(1, center+margin)] : null,
     observedExpectancy: settled ? (state.balance - INITIAL) / settled : null
@@ -147,10 +170,10 @@ function metrics(state) {
 }
 
 export async function statusV24(env) {
-  const state = await env.AUDIT.get(KEY, "json") || initialState();
+  const state = applyCapitalAdjustment(await env.AUDIT.get(KEY, "json") || initialState());
   return Response.json({
     ...state, metrics: metrics(state), strategy: STRATEGY, mode: "SIMULADO",
-    initialBalance: INITIAL, stake: STAKE, payout: payout(env)
+    initialBalance: INITIAL, originalInitialBalance: ORIGINAL_INITIAL, stake: STAKE, payout: payout(env)
   }, {headers: {
     "Access-Control-Allow-Origin": "https://gmoney-ai-trader.pages.dev",
     "Cache-Control": "no-store"
