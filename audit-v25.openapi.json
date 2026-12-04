@@ -1,0 +1,304 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "GMONEY V25 — Auditoria automática",
+    "version": "25.0.0",
+    "description": "Consulta somente leitura de operações simuladas. Cada janela tem no máximo 3600 segundos. A banca principal, os laboratórios e a cobertura de backtests são separados."
+  },
+  "servers": [
+    {
+      "url": "https://gmoney-ia-worker.ttg498pwp2.workers.dev"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/v25/audit/coverage": {
+      "get": {
+        "operationId": "getAuditCoverage",
+        "description": "Identifica o histórico disponível e as lacunas.",
+        "responses": {
+          "200": {
+            "description": "Consulta autenticada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credencial necessária ou inválida"
+          }
+        },
+        "x-openai-isConsequential": false
+      }
+    },
+    "/v25/audit/records": {
+      "get": {
+        "operationId": "getAuditRecords",
+        "description": "Consulta sinais e resultados e preserva valores ausentes como nulos.",
+        "responses": {
+          "200": {
+            "description": "Consulta autenticada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credencial necessária ou inválida"
+          }
+        },
+        "x-openai-isConsequential": false,
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Início inclusivo em Unix segundos.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Fim exclusivo em Unix segundos.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "description": "Escopo de auditoria.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "lab",
+                "principal",
+                "backtest"
+              ]
+            }
+          },
+          {
+            "name": "asset",
+            "in": "query",
+            "required": false,
+            "description": "Ex.: BTC/USD.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "timeframe",
+            "in": "query",
+            "required": false,
+            "description": "Ex.: M5, M10 ou M15.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "strategy",
+            "in": "query",
+            "required": false,
+            "description": "Identificador exato da estratégia registrada.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "hour",
+            "in": "query",
+            "required": false,
+            "description": "Hora de entrada em Brasília.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 23
+            }
+          }
+        ]
+      }
+    },
+    "/v25/audit/report": {
+      "get": {
+        "operationId": "getAuditReport",
+        "description": "Calcula métricas da janela por ativo, expiração, estratégia ou hora.",
+        "responses": {
+          "200": {
+            "description": "Consulta autenticada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credencial necessária ou inválida"
+          }
+        },
+        "x-openai-isConsequential": false,
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "description": "Início inclusivo em Unix segundos.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "description": "Fim exclusivo em Unix segundos.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "description": "Escopo de auditoria.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "lab",
+                "principal",
+                "backtest"
+              ]
+            }
+          },
+          {
+            "name": "asset",
+            "in": "query",
+            "required": false,
+            "description": "Ex.: BTC/USD.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "timeframe",
+            "in": "query",
+            "required": false,
+            "description": "Ex.: M5, M10 ou M15.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "strategy",
+            "in": "query",
+            "required": false,
+            "description": "Identificador exato da estratégia registrada.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "hour",
+            "in": "query",
+            "required": false,
+            "description": "Hora de entrada em Brasília.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 23
+            }
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "required": false,
+            "description": "Dimensão do relatório.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asset",
+                "timeframe",
+                "strategy",
+                "hour"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "/v25/audit/index": {
+      "get": {
+        "operationId": "getAuditIndex",
+        "description": "Lista janelas de cinco minutos presentes no arquivo do laboratório. Use nextCursor para continuar. Consulte records em janelas de uma hora que incluam os slots encontrados.",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Slots de auditoria",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "slots": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      }
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credencial necessária ou inválida"
+          }
+        },
+        "x-openai-isConsequential": false
+      }
+    }
+  }
+}
