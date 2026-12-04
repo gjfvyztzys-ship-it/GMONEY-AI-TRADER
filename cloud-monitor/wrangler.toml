@@ -1,5 +1,6 @@
 name = "gmoney-ia-worker"
 main = "worker.js"
+keep_vars = true
 compatibility_date = "2026-12-03"
 [triggers]
 crons = ["*/5 * * * *"]
@@ -9,3 +10,8 @@ id = "c6ad8f1b63dd4408afc10a1a5fc6105a"
 
 [vars]
 V24_PAYOUT_PERCENT = "80"
+
+[[ratelimits]]
+name = "MONITOR_RATE_LIMIT"
+namespace_id = "244001"
+simple = { limit = 12, period = 60 }

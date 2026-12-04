@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://gmoney-ia-worker.ttg498pwp2.workers.dev; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>GMONEY AI TRADER · Monitoramento V24.4</title>
+<link rel="stylesheet" href="./monitor.css">
+<script type="module" src="./panel.mjs"></script>
+</head>
+<body>
+<header><a href="../">GMONEY AI TRADER</a><span>SIMULAÇÃO</span></header>
+<main>
+<h1>Monitoramento inteligente</h1>
+<p>V24.4 · Histórico, desempenho e diagnóstico do Worker</p>
+<form id="filters">
+<label>Token de leitura<input type="password" id="token" autocomplete="off" required minlength="32" maxlength="128"></label>
+<label>Banca<select id="scope"><option value="principal">Principal</option><option value="lab">Laboratórios independentes</option><option value="legacy">Scanner legado</option></select></label>
+<label>Janela<select id="window"><option value="1">Diária</option><option value="7">Semanal</option><option value="31">Mensal</option></select></label>
+<label>Final (Brasília)<input type="date" id="date" required></label>
+<label>Ativo<select id="asset"><option value="">Todos</option><option>BTC/USD</option><option>ETH/USD</option><option>SOL/USD</option><option>XRP/USD</option></select></label>
+<label>Período<select id="minutes"><option value="">Todos</option><option value="5">M5</option><option value="10">M10</option><option value="15">M15</option></select></label>
+<button id="load">Consultar</button><button type="button" id="clear">Encerrar consulta</button>
+</form>
+<p id="status" role="status">Informe o token de leitura para abrir os relatórios.</p>
+<section aria-labelledby="worker-title"><h2 id="worker-title">Estado do Worker</h2><div id="worker"></div></section>
+<section aria-labelledby="perf-title">
+<h2 id="perf-title">Desempenho e histórico</h2>
+<p id="coverage"></p>
+<div id="summary"></div>
+<h3>Ranking por ativo e período</h3>
+<p>Dias observados não representam amostras independentes. A classificação é descritiva.</p>
+<div id="ranking" class="table"></div>
+<h3>Operações registradas</h3>
+<div id="trades" class="table"></div>
+<button id="next" type="button" hidden>Carregar próxima página</button>
+<button id="csv" type="button" disabled>Exportar operações carregadas em CSV</button>
+</section>
+<section aria-labelledby="fail-title"><h2 id="fail-title">Falhas de coleta ou execução</h2><div id="failures"></div></section>
+</main>
+</body></html>

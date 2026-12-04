@@ -14,7 +14,8 @@ for(const at of ["2026-12-06T03:00:00Z","2026-12-06T07:00:00Z","2026-12-06T18:00
  const slot=Date.parse(at)/1000;
  const old={start:slot-86400,observed:slot-86400,signal:0};
  const legacy={state:{rows:[],checks:[old],last:slot-86400}};
- const env={AUDIT:{get:async key=>legacy[key]&&structuredClone(legacy[key]),put:async(key,value)=>legacy[key]=JSON.parse(value)}};
+ const token="fixture-monitor-token-for-phase-tests";
+ const env={MONITOR_READ_TOKEN:token,MONITOR_RATE_LIMIT:{limit:async()=>({success:true})},AUDIT:{get:async key=>legacy[key]&&structuredClone(legacy[key]),put:async(key,value)=>legacy[key]=JSON.parse(value)}};
  const realNow=Date.now, realFetch=globalThis.fetch;
  try {
   Date.now=()=>slot*1000+5000;
@@ -30,7 +31,7 @@ for(const at of ["2026-12-06T03:00:00Z","2026-12-06T07:00:00Z","2026-12-06T18:00
   assert.equal(updated.trades.length,0);
   assert.deepEqual(Object.values(updated.experimentalV243.labs).filter(lab=>lab.pending.length).map(lab=>lab.pending[0].expirationMinutes),Array(4).fill([5,10,15]).flat());
   for (const lab of Object.values(updated.experimentalV243.labs).filter(lab=>lab.pending.length)) assert.equal(lab.pending[0].phase,"V24.3");
-  const result=await (await worker.fetch(new Request("https://unit.test/v24/status"),env)).json();
+  const result=await (await worker.fetch(new Request("https://unit.test/v24/status",{headers:{Authorization:"Bearer "+token}}),env)).json();
   assert.equal(result.initialBalance,30700);
   assert.equal(result.stake,1000);
   assert.equal(result.validation.hours.length,24);

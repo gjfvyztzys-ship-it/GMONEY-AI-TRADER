@@ -1,4 +1,5 @@
 import { labBook, dayBook, addExperimental, closeExperimental, beginExperimentalCycle, finishExperimentalCycle, journalKey, MAX_ARCHIVE_BYTES } from "./experimental.mjs";
+import { recordMonitorCycle } from "./monitor-audit.mjs";
 import { markets, cyclePrices, forexWeeklySession } from "./markets.mjs";
 
 const KEY = "v24:state";
@@ -343,6 +344,7 @@ export async function runV24(event, env, decide, prices = cyclePrices(), clock =
     bucket.signals++;
   }
   finishExperimentalCycle(book, batch);
+  recordMonitorCycle(state, book, batch, slot, errors, missed);
   state.rejectionsV243.recent = state.rejectionsV243.recent.slice(-240);
   state.failures = state.failures.slice(-500);
   await env.AUDIT.put(KEY, JSON.stringify(state));

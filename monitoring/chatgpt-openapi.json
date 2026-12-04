@@ -1,0 +1,694 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "GMONEY AI TRADER V24.4 Monitoramento",
+    "version": "24.4.0",
+    "description": "Consulta privada somente de leitura para operações simuladas. Valores monetários em centavos de BRL. Nunca interprete dados parciais ou ausentes como zero."
+  },
+  "servers": [
+    {
+      "url": "https://gmoney-ia-worker.ttg498pwp2.workers.dev"
+    }
+  ],
+  "security": [
+    {
+      "MonitorBearer": []
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "MonitorBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "opaque"
+      }
+    }
+  },
+  "paths": {
+    "/api/status": {
+      "get": {
+        "operationId": "getWorkerStatus",
+        "description": "Consulta a última coleta, falhas acumuladas e saldos simulados atuais, separados por banca.",
+        "x-openai-isConsequential": false,
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Relatório observado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "type": "string"
+                    },
+                    "timezone": {
+                      "type": "string"
+                    },
+                    "complete": {
+                      "type": "boolean"
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Filtros inválidos"
+          },
+          "401": {
+            "description": "Credencial ausente ou inválida"
+          },
+          "429": {
+            "description": "Aguarde o limite de consultas"
+          },
+          "503": {
+            "description": "Worker ou consulta ainda indisponível"
+          }
+        }
+      }
+    },
+    "/api/results": {
+      "get": {
+        "operationId": "getTradeResults",
+        "description": "Consulta operações por data de liquidação em Brasília. Reporte como parcial quando nextCursor estiver presente. Use a mesma consulta com cursor até que nextCursor seja nulo. Nunca some bancas de laboratórios.",
+        "x-openai-isConsequential": false,
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Data inicial inclusiva em Brasília.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Data final inclusiva em Brasília. Até 31 dias por consulta.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "asset",
+            "in": "query",
+            "description": "Ativo exato, como BTC/USD.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "minutes",
+            "in": "query",
+            "description": "Expiração simulada em minutos.",
+            "schema": {
+              "type": "integer",
+              "enum": [
+                5,
+                10,
+                15
+              ]
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "description": "Use consultas separadas para principal e laboratórios.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "principal",
+                "lab",
+                "legacy"
+              ],
+              "default": "principal"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Valor de nextCursor da página anterior, com mesmos filtros.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "description": "Máximo de lotes do diário por resposta.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32,
+              "default": 32
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Relatório observado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "type": "string"
+                    },
+                    "timezone": {
+                      "type": "string"
+                    },
+                    "complete": {
+                      "type": "boolean"
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Filtros inválidos"
+          },
+          "401": {
+            "description": "Credencial ausente ou inválida"
+          },
+          "429": {
+            "description": "Aguarde o limite de consultas"
+          },
+          "503": {
+            "description": "Worker ou consulta ainda indisponível"
+          }
+        }
+      }
+    },
+    "/api/summary": {
+      "get": {
+        "operationId": "getPerformanceSummary",
+        "description": "Consulta métricas líquidas do recorte. Para escopo lab use as linhas por laboratório. Quando paginado, não trate a métrica da página como total; use getTradeResults para recomputar sobre todos os registros.",
+        "x-openai-isConsequential": false,
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Data inicial inclusiva em Brasília.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Data final inclusiva em Brasília. Até 31 dias por consulta.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "asset",
+            "in": "query",
+            "description": "Ativo exato, como BTC/USD.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "minutes",
+            "in": "query",
+            "description": "Expiração simulada em minutos.",
+            "schema": {
+              "type": "integer",
+              "enum": [
+                5,
+                10,
+                15
+              ]
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "description": "Use consultas separadas para principal e laboratórios.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "principal",
+                "lab",
+                "legacy"
+              ],
+              "default": "principal"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Valor de nextCursor da página anterior, com mesmos filtros.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "description": "Máximo de lotes do diário por resposta.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32,
+              "default": 32
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Relatório observado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "type": "string"
+                    },
+                    "timezone": {
+                      "type": "string"
+                    },
+                    "complete": {
+                      "type": "boolean"
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Filtros inválidos"
+          },
+          "401": {
+            "description": "Credencial ausente ou inválida"
+          },
+          "429": {
+            "description": "Aguarde o limite de consultas"
+          },
+          "503": {
+            "description": "Worker ou consulta ainda indisponível"
+          }
+        }
+      }
+    },
+    "/api/ranking": {
+      "get": {
+        "operationId": "getObservedRanking",
+        "description": "Compara expectativa matemática, amostras observadas, fator de lucro e drawdown por ativo e período. O ranking é descritivo e dias observados não implicam amostras independentes.",
+        "x-openai-isConsequential": false,
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Data inicial inclusiva em Brasília.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Data final inclusiva em Brasília. Até 31 dias por consulta.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "asset",
+            "in": "query",
+            "description": "Ativo exato, como BTC/USD.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "minutes",
+            "in": "query",
+            "description": "Expiração simulada em minutos.",
+            "schema": {
+              "type": "integer",
+              "enum": [
+                5,
+                10,
+                15
+              ]
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "description": "Use consultas separadas para principal e laboratórios.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "principal",
+                "lab",
+                "legacy"
+              ],
+              "default": "principal"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Valor de nextCursor da página anterior, com mesmos filtros.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "description": "Máximo de lotes do diário por resposta.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32,
+              "default": 32
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Relatório observado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "type": "string"
+                    },
+                    "timezone": {
+                      "type": "string"
+                    },
+                    "complete": {
+                      "type": "boolean"
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Filtros inválidos"
+          },
+          "401": {
+            "description": "Credencial ausente ou inválida"
+          },
+          "429": {
+            "description": "Aguarde o limite de consultas"
+          },
+          "503": {
+            "description": "Worker ou consulta ainda indisponível"
+          }
+        }
+      }
+    },
+    "/api/daily": {
+      "get": {
+        "operationId": "getDailyReport",
+        "description": "Consulta o dia selecionado. Inclui métricas, falhas disponíveis e snapshots observados. Informe lacunas e siga a paginação antes de concluir.",
+        "x-openai-isConsequential": false,
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Data inicial inclusiva em Brasília.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Data final inclusiva em Brasília. Até 31 dias por consulta.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "asset",
+            "in": "query",
+            "description": "Ativo exato, como BTC/USD.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "minutes",
+            "in": "query",
+            "description": "Expiração simulada em minutos.",
+            "schema": {
+              "type": "integer",
+              "enum": [
+                5,
+                10,
+                15
+              ]
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "description": "Use consultas separadas para principal e laboratórios.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "principal",
+                "lab",
+                "legacy"
+              ],
+              "default": "principal"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Valor de nextCursor da página anterior, com mesmos filtros.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "description": "Máximo de lotes do diário por resposta.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32,
+              "default": 32
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Relatório observado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "type": "string"
+                    },
+                    "timezone": {
+                      "type": "string"
+                    },
+                    "complete": {
+                      "type": "boolean"
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Filtros inválidos"
+          },
+          "401": {
+            "description": "Credencial ausente ou inválida"
+          },
+          "429": {
+            "description": "Aguarde o limite de consultas"
+          },
+          "503": {
+            "description": "Worker ou consulta ainda indisponível"
+          }
+        }
+      }
+    },
+    "/api/weekly": {
+      "get": {
+        "operationId": "getWeeklyReport",
+        "description": "Consulta o período semanal observado. Inclui métricas, falhas e snapshots. Se houver múltiplas páginas, obtenha getTradeResults e recalcule sobre as operações deduplicadas. Não faça médias simples de fatores, taxas ou drawdowns.",
+        "x-openai-isConsequential": false,
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Data inicial inclusiva em Brasília.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Data final inclusiva em Brasília. Até 31 dias por consulta.",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "asset",
+            "in": "query",
+            "description": "Ativo exato, como BTC/USD.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "minutes",
+            "in": "query",
+            "description": "Expiração simulada em minutos.",
+            "schema": {
+              "type": "integer",
+              "enum": [
+                5,
+                10,
+                15
+              ]
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "description": "Use consultas separadas para principal e laboratórios.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "principal",
+                "lab",
+                "legacy"
+              ],
+              "default": "principal"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Valor de nextCursor da página anterior, com mesmos filtros.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "description": "Máximo de lotes do diário por resposta.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 32,
+              "default": 32
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Relatório observado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "type": "string"
+                    },
+                    "timezone": {
+                      "type": "string"
+                    },
+                    "complete": {
+                      "type": "boolean"
+                    },
+                    "nextCursor": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  },
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Filtros inválidos"
+          },
+          "401": {
+            "description": "Credencial ausente ou inválida"
+          },
+          "429": {
+            "description": "Aguarde o limite de consultas"
+          },
+          "503": {
+            "description": "Worker ou consulta ainda indisponível"
+          }
+        }
+      }
+    }
+  }
+}

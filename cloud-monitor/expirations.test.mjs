@@ -101,6 +101,6 @@ const trade={...state.trades[0],result:"PENDENTE",observedAt:now-6,expiresAt:now
 await notifyTelegram({...base,trades:[trade]},telegramEnv,now,api);
 await notifyTelegram({...base,trades:[{...trade,id:"expired",validUntil:now-1}]},telegramEnv,now,api);
 a.equal(sent.length,1);
-a.match(sent[0],/BTC\/USD · CALL · M10/);
+a.match(sent[0],/BTC\/USD · 🟢⬆️ CALL — ALTA · M10/);
 a.match(sent[0],/Válido até:/);
 console.log("OK: três expirações independentes, WIN/LOSS/EMPATE, seleção com amostras anteriores, bloqueios globais e descarte de alertas vencidos.");

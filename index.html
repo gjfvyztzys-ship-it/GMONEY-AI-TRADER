@@ -91,6 +91,7 @@ label{display:block;margin-top:10px}
 </style>
 </head>
 <body>
+<p class="card"><a href="./monitoring/">Monitoramento inteligente · V24.4</a></p>
 <main>
 <header>
 <div class="site-brand" role="heading" aria-level="1">
@@ -4804,7 +4805,7 @@ window.addEventListener("DOMContentLoaded", () => {
       status.textContent = "Conectado ao Worker";
       sync.disabled = false;
     } catch (error) {
-      status.textContent = "Falha de conexão: " + error.message +
+      status.textContent = "Falha de conexão: " + error.message + (error.message === "HTTP 401" || error.message === "HTTP 503" ? " · Use o Monitoramento V24.4 no início da página." : "") +
         (data ? " · Exibindo a última resposta recebida." : "");
     } finally {
       loading = false;

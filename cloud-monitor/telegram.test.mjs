@@ -48,14 +48,14 @@ const trade={id:"trade-1",direction:1,observedAt:now+20,expiresAt:now+900,result
 await notifyTelegram({...state,trades:[trade]},env,now+25,request);
 await notifyTelegram({...state,trades:[trade]},env,now+40,request);
 assert.equal(sent.length,2);
-assert.match(sent[1].text,/BTC\/USD · CALL/);
+assert.match(sent[1].text,/BTC\/USD · 🟢⬆️ CALL — ALTA/);
 assert.match(sent[1].text,/Expiração/);
 await notifyTelegram({...state,trades:[{...trade,id:"late"}]},env,now+300,request);
 assert.equal(sent.length,2);
 const ended={...trade,result:"LOSS",pnl:-1000,settledAt:now+910};
 await notifyTelegram({balance:29000,trades:[ended],blocked:"Limite"},env,now+915,request);
 assert.equal(sent.length,4);
-assert.match(sent[2].text,/Resultado: LOSS/);
+assert.match(sent[2].text,/Resultado: ❌ LOSS — DERROTA/);
 assert.match(sent[3].text,/Bloqueio de segurança/);
 assert.ok(sent.every(s=>s.chat_id===42&&s.protect_content));
 problem=true;
