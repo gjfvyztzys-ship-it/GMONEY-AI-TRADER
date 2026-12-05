@@ -101,13 +101,14 @@ run("sincronizarGmoney()");
 assert.equal(find("json-acumulado").id,old);
 assert.equal(read("json-acumulado").report.find(x=>x.dimension==="total").losses,3);
 assert.equal(read("json-daily-2026-12-05").report.find(x=>x.dimension==="total").drawdownCents,2000);
-assert.equal(calls.filter(call=>call.period==="all"&&call.cursor).length,2);
+assert.equal(calls.filter(call=>call.period==="all"&&call.cursor).length,1);
+assert.equal(find("sheet-acumulado").mimeType,"application/vnd.google-apps.spreadsheet");
 assert.equal(find("json-daily-2026-12-03").mimeType,"application/json");
 
 block=true;
 now+=3600000;
 const before=find("json-acumulado").body;
-run("sincronizarGmoney()");
+assert.throws(()=>run("sincronizarGmoney()"),/temporariamente indisponível/);
 assert.equal(find("json-acumulado").body,before);
 block=false;
 run("instalarGmoney()");

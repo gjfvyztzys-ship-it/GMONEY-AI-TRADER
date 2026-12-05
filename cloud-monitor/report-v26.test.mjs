@@ -38,11 +38,12 @@ for(let i=0;i<22;i++){
 }
 kv.set("v24:state",{balance:30700,trades:[]});
 kv.set("state",{rows:[]});
-const read=(q="",token=original,method="GET")=>reportV26(new Request("https://fixture.test/v26/reports?"+q,{
+const read=(q="",token=reportToken,method="GET")=>reportV26(new Request("https://fixture.test/v26/reports?"+q,{
  method,headers:token?{Authorization:"Bearer "+token}:{}
 }),fixture,()=>when);
 assert.equal((await read("",null)).status,401);
-assert.equal((await read("",original,"POST")).status,405);
+assert.equal((await read("",reportToken,"POST")).status,405);
+assert.equal((await read("",original)).status,401);
 assert.equal(ops,0);
 const auth=(await read("scope=principal",reportToken));
 assert.equal(auth.status,200);

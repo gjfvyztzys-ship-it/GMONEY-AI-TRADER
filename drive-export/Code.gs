@@ -1,6 +1,7 @@
 const GMONEY_API = "https://gmoney-ia-worker.ttg498pwp2.workers.dev/v26/reports";
 const GMONEY_GOOGLE = "https://www.googleapis.com/drive/v3/files/";
 const GMONEY_TZ = "America/Sao_Paulo";
+const GMONEY_SHEET_MIME = "application/vnd.google-apps.spreadsheet";
 const GMONEY_FOLDER_MIME = "application/vnd.google-apps.folder";
 const GMONEY_PERIODS = {daily:"Diario",weekly:"Semanal",monthly:"Mensal",all:"Acumulado"};
 const GMONEY_DAY = 86400000;
@@ -27,7 +28,7 @@ function gmoneyPrivate(ctx,id) {
   ctx.verified.add(id);
 }
 
-function gmoneyItem(ctx,parent,id,name,mime,content) {
+function gmoneyItem(ctx,parent,id,name,mime,content,uploadMime=mime) {
   let matches=ctx.items.get(id);
   if(!matches){
     const q="'"+parent+"' in parents and trashed = false and appProperties has { key='gmoneyV261' and value='"+id+"' }";
@@ -38,11 +39,11 @@ function gmoneyItem(ctx,parent,id,name,mime,content) {
   if(matches){
     if(matches.name!==name||matches.mimeType!==mime)throw Error("Um item gerenciado da GMONEY foi renomeado ou tem formato incompatível.");
     gmoneyPrivate(ctx,matches.id);
-    if(content!==undefined)Drive.Files.update({},matches.id,Utilities.newBlob(content,mime,name),{fields:"id"});
+    if(content!==undefined)Drive.Files.update({},matches.id,Utilities.newBlob(content,uploadMime,name),{fields:"id"});
   }else{
     const metadata={name,mimeType:mime,parents:[parent],appProperties:{gmoneyV261:id}};
     matches=content===undefined?Drive.Files.create(metadata):
-      Drive.Files.create(metadata,Utilities.newBlob(content,mime,name));
+      Drive.Files.create(metadata,Utilities.newBlob(content,uploadMime,name));
     if(!matches.id)throw Error("O Drive não confirmou a criação do item GMONEY.");
     matches={...matches,name,mimeType:mime};
     gmoneyPrivate(ctx,matches.id);
@@ -132,7 +133,8 @@ function gmoneyJob(ctx,tree,job,asOf) {
   let previous=gmoneyRead(ctx,tree.control,id,checkpoint);
   const published=previous?.asOf===asOf&&previous.complete;
   if(published||previous?.complete&&previous.closed)return {done:true,closed:previous.closed};
-  if(previous?.complete&&previous.from===previous.until)previous=null;
+  // Re-read open periods to include late KV arrivals in already scanned slots.
+  if(previous?.complete)previous=null;
   const freeze=previous&&!previous.complete?previous.asOf:asOf;
   const cursor=previous?.until??null;
   const request={period:job.period,date:job.date,scope:"all",group:"all",asOf:freeze,cursor};
@@ -154,7 +156,9 @@ function gmoneyJob(ctx,tree,job,asOf) {
       generatedAt:new Date().toISOString(),simulatedAccount:data.simulatedAccount,basis:data.basis,
       report:visibleReport(joined)};
     const target=tree.periods[job.period];
-    gmoneyItem(ctx,target,"csv-"+stem,stem+".csv","text/csv",gmoneyCsv(output.report));
+    const csv=gmoneyCsv(output.report);
+    gmoneyItem(ctx,target,"csv-"+stem,stem+".csv","text/csv",csv);
+    gmoneyItem(ctx,target,"sheet-"+stem,stem,GMONEY_SHEET_MIME,csv,"text/csv");
     gmoneyItem(ctx,target,"json-"+stem,stem+".json","application/json",JSON.stringify(output,null,2));
     ctx.total++;
   }
@@ -190,7 +194,7 @@ function sincronizarGmoney() {
     while(jobs.length&&ctx.remaining>0&&Date.now()<ctx.stopAt) {
       const job=jobs.shift();
       const result=gmoneyJob(ctx,tree,job,asOf);
-      if(!result)break;
+      if(!result)throw Error("API de relatórios temporariamente indisponível. Os arquivos completos foram preservados.");
       if(!result.done)jobs.push(job);
       else if(job.property&&result.closed)ctx.props.setProperty(job.property,gmoneyNext(job.period,job.date));
     }

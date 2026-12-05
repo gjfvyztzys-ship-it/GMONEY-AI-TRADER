@@ -4,9 +4,9 @@ O Apps Script consulta o endpoint privado da GMONEY V26 em modo simulado. Ele at
 
 ## Instalação na conta Google
 
-1. Crie um projeto pessoal em [Apps Script](https://script.google.com/home) na conta que vai possuir a pasta privada. Mantenha somente você como editor.
+1. Abra o projeto GMONEY existente no [Apps Script](https://script.google.com/home). Mantenha somente você como editor.
 2. No editor, cole o conteúdo de `Code.gs`. Crie outro arquivo de script chamado `Modelo` e cole `Modelo.gs`. Em **Configurações do projeto**, habilite a exibição de `appsscript.json` e substitua o conteúdo pelo manifesto deste diretório. Ele ativa o serviço avançado **Drive API v3**. Em um projeto Google Cloud padrão, habilite também a API Drive no console desse projeto.
-3. Em **Configurações do projeto → Propriedades do script**, crie `GMONEY_READ_TOKEN` com o valor da chave privada de leitura usada na V26. Insira o valor diretamente nessa configuração. O script mantém o projeto e a pasta acessíveis somente ao proprietário.
+3. Em **Configurações do projeto → Propriedades do script**, crie `GMONEY_READ_TOKEN` com o valor do segredo dedicado `V26_REPORT_TOKEN` do Worker. Assim que esse segredo estiver configurado, a rota V26 deixa de aceitar `MONITOR_READ_TOKEN`. Insira o valor diretamente nessa configuração. O script mantém o projeto e a pasta acessíveis somente ao proprietário.
 4. No seletor de funções, execute `testarIntegracaoGmoney` e autorize o Google. Confira no registro de execução a mensagem de sucesso com o link da pasta. O teste lê a API real, escreve `GMONEY/AI TRADER/Controle/teste-integracao.json` e relê o arquivo privado.
 5. Execute `instalarGmoney` para criar o gatilho horário e iniciar a primeira sincronização. Use **Acionadores** e **Execuções** no editor para confirmar o agendamento e as próximas execuções.
 
@@ -30,7 +30,7 @@ GMONEY/
     Controle/
 ```
 
-Cada período recebe arquivos JSON e CSV com nomes estáveis. A pasta `Controle` guarda o progresso das consultas e permite retomar a paginação sem contar o mesmo resultado duas vezes. O JSON consolidado pode ser anexado ao ChatGPT ou selecionado pelo app Google Drive, quando a conta oferecer o recurso. A estrutura Forex fica pronta para uma futura fonte autorizada.
+Cada período recebe arquivos JSON e CSV e uma planilha Google Sheets com nomes estáveis. A planilha é gerada a partir do CSV usando o serviço Drive v3 já autorizado. A pasta `Controle` guarda o progresso das consultas e permite retomar a paginação sem contar o mesmo resultado duas vezes. O JSON consolidado pode ser anexado ao ChatGPT ou selecionado pelo app Google Drive, quando a conta oferecer o recurso. A estrutura Forex fica pronta para uma futura fonte autorizada.
 
 Uma execução faz até nove consultas à API privada. O histórico existente pode levar vários ciclos para aparecer por completo. O Apps Script escolhe o horário exato do gatilho. A exportação depende das cotas e do espaço gratuitos vigentes.
 

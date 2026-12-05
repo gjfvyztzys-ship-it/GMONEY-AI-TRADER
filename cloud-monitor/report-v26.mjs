@@ -71,10 +71,8 @@ async function journalsPage(kv,cursor,end) {
 }
 
 export async function reportV26(request,env,clock=Date.now) {
-  let access=await authorizeMonitor(request,env,clock);
-  if(access?.status===401&&env.V26_REPORT_TOKEN) {
-    access=await authorizeMonitor(request,{...env,MONITOR_READ_TOKEN:env.V26_REPORT_TOKEN},clock);
-  }
+  const token=env.V26_REPORT_TOKEN??env.MONITOR_READ_TOKEN;
+  const access=await authorizeMonitor(request,{...env,MONITOR_READ_TOKEN:token},clock);
   if(access)return access;
   const params=new URL(request.url).searchParams;
   if([...params.keys()].some(k=>!supported.has(k)||params.getAll(k).length!==1))return json({error:"Parâmetros inválidos"},400);
