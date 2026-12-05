@@ -1,3 +1,4 @@
+import { reportV26 } from "./report-v26.mjs";
 import { auditV25 } from "./audit-v25.mjs";
 import { authorizeMonitor, monitorApi } from "./monitor-api.mjs";
 import { cyclePrices } from "./markets.mjs";
@@ -148,6 +149,7 @@ async scheduled(event,env,ctx){
   ]));
 },
 async fetch(request,env){const url=new URL(request.url);
+if(url.pathname==="/v26/reports")return reportV26(request,env);
 if(url.pathname==="/v25/audit"||url.pathname.startsWith("/v25/audit/"))return auditV25(request,env);
 if(url.pathname.startsWith("/api/"))return monitorApi(request,env);
 if(url.pathname==="/status"||url.pathname==="/v24/status"||url.pathname.startsWith("/v24/experimental/audit/")){

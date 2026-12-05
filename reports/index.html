@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GMONEY V26 — Relatórios</title>
+<style>
+body{background:#080d0b;color:#f3f5f0;font:16px system-ui;margin:0;padding:1rem}
+main{max-width:840px;margin:auto}h1,h2,a{color:#d4af37}header{text-align:center}
+img{display:block;width:min(100%,300px);height:auto;margin:auto}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.75rem;background:#131c17;padding:1rem;border-radius:12px}
+label{display:grid;gap:.3rem}button,input,select{font:inherit;padding:.55rem;border:1px solid #52665a;border-radius:5px}
+input,select{min-width:0;color:#fff;background:#0c120f}button{cursor:pointer;background:#d4af37;color:#080d0b}
+button:disabled{opacity:.55;cursor:default}#status,#totals{color:#71d69d}.table{overflow-x:auto}
+table{border-collapse:collapse;width:100%}th,td{padding:.6rem;text-align:left;border-bottom:1px solid #364b40;white-space:nowrap}
+</style>
+<main>
+<header><a href="../"><img src="../assets/gmoney-logo-original.jpeg" width="1536" height="1024" alt="GMONEY"></a>
+<h1>GMONEY V26 — Relatórios</h1></header>
+<form id="query">
+<label>Chave privada de leitura<input id="token" type="password" required autocomplete="off"></label>
+<label>Período<select id="period"><option value="daily">Diário</option><option value="weekly">Semanal</option><option value="monthly">Mensal</option><option value="all">Acumulado</option></select></label>
+<label>Data de referência (Brasília)<input id="date" type="date"></label>
+<label>Escopo<select id="scope"><option value="all">Todos, separados</option><option value="principal">Banca principal</option><option value="lab">Laboratórios</option></select></label>
+<button id="submit">Consultar</button>
+<button id="cancel" type="button" disabled>Cancelar</button>
+</form>
+<p id="status" role="status"></p>
+<p id="totals"></p>
+<button id="download" type="button" disabled>Baixar JSON para o ChatGPT</button>
+<h2>Resultado por grupo</h2>
+<label>Agrupamento<select id="view"><option value="total">Total por escopo</option><option value="asset">Ativo</option><option value="strategy">Estratégia</option><option value="timeframe">Expiração</option><option value="hour">Hora de Brasília</option></select></label>
+<div class="table"><table><thead><tr><th>Escopo / grupo</th><th>Sinais</th><th>WIN</th><th>LOSS</th><th>Empates</th><th>Assertividade</th><th>Resultado</th><th>Rentabilidade</th><th>Drawdown</th><th>Seq. perdas</th></tr></thead><tbody id="rows"></tbody></table></div>
+</main>
+<script type="module" src="./report.mjs"></script>

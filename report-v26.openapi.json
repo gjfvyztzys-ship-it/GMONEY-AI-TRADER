@@ -1,0 +1,156 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "GMONEY V26 — Relatórios de simulação",
+    "version": "26.0.0"
+  },
+  "servers": [
+    {
+      "url": "https://gmoney-ia-worker.ttg498pwp2.workers.dev"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/v26/reports": {
+      "get": {
+        "operationId": "getGmoneyReport",
+        "description": "Lê uma página do relatório do KV AUDIT. Se nextCursor não for nulo, a página é parcial. Para drawdown e perdas consecutivas no período inteiro, use o JSON consolidado exportado pelo painel.",
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "daily",
+                "weekly",
+                "monthly",
+                "all"
+              ]
+            },
+            "description": "Período diário, semana de segunda a domingo, mensal ou acumulado."
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Data de referência em Brasília."
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "lab",
+                "principal"
+              ]
+            },
+            "description": "Escopo. Laboratórios e banca principal permanecem separados."
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "asset",
+                "strategy",
+                "timeframe",
+                "hour"
+              ]
+            },
+            "description": "Dimensão dos relatórios."
+          },
+          {
+            "name": "asset",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Ativo exato, por exemplo BTC/USD."
+          },
+          {
+            "name": "strategy",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Identificador exato da estratégia."
+          },
+          {
+            "name": "timeframe",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Expiração, por exemplo M5."
+          },
+          {
+            "name": "hour",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 23
+            },
+            "description": "Hora de entrada em Brasília."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Use nextCursor da página anterior."
+          },
+          {
+            "name": "asOf",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            },
+            "description": "Na paginação, preserve asOf da primeira página."
+          }
+        ],
+        "x-openai-isConsequential": false,
+        "responses": {
+          "200": {
+            "description": "Relatório autenticado por página",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Autenticação requerida"
+          },
+          "429": {
+            "description": "Limite de consultas"
+          }
+        }
+      }
+    }
+  }
+}

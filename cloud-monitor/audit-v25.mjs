@@ -75,16 +75,16 @@ function addLabRows(target,state) {
   }
 }
 
-async function records(kv,from,to,scope) {
+export async function records(kv,from,to,scope,preloaded) {
   const keys = [];
   // Read the slot containing the inclusive lower bound for observed timestamps.
-  if(scope==="all" || scope==="lab") {
+  if(!preloaded&&(scope==="all" || scope==="lab")) {
     for (let slot=Math.floor(from/300)*300;slot<to;slot+=300) keys.push(journalKey(slot));
   }
   const [main,legacy,journals]=await Promise.all([
-    scope==="backtest"?null:kv.get("v24:state","json"),
-    scope==="lab"||scope==="all"?kv.get("state","json"):null,
-    keys.length?kv.get(keys,{type:"json"}):new Map()
+    preloaded ? preloaded.main : scope==="backtest"?null:kv.get("v24:state","json"),
+    preloaded ? preloaded.legacy : scope==="lab"||scope==="all"?kv.get("state","json"):null,
+    preloaded ? preloaded.journals : keys.length?kv.get(keys,{type:"json"}):new Map()
   ]);
   const entries=[];
   if(scope==="all"||scope==="principal") collectTrades(entries,main?.trades,"principal","v24_principal");
@@ -92,7 +92,7 @@ async function records(kv,from,to,scope) {
     collectTrades(entries,legacy?.rows,"lab","v23");
     addLabRows(entries,main);
     const prev = main?.experimentalV243?.pendingJournal;
-    if (prev && keys.includes(journalKey(prev.slot)) && !journals.get(journalKey(prev.slot))) {
+    if (prev && (preloaded ? prev.slot<to && prev.slot+300>from : keys.includes(journalKey(prev.slot))) && !journals.get(journalKey(prev.slot))) {
       journals.set(journalKey(prev.slot),prev);
     }
     for(const journal of journals.values()) {
