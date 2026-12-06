@@ -5,9 +5,10 @@ const GMONEY_SHEET_MIME = "application/vnd.google-apps.spreadsheet";
 const GMONEY_FOLDER_MIME = "application/vnd.google-apps.folder";
 const GMONEY_PERIODS = {daily:"Diario",weekly:"Semanal",monthly:"Mensal",all:"Acumulado"};
 const GMONEY_DAY = 86400000;
+const GMONEY_HISTORY_START = "2026-12-03";
 const GMONEY_HANDLER = "sincronizarGmoney";
 const GMONEY_FIELDS = ["scope","dimension","key","signals","wins","losses","ties","missing","decided",
-  "accuracy","pnlCents","returnOnSettledStake","drawdownCents","maxConsecutiveLosses","settledWithPnl","settledWithoutPnl"];
+  "pendingBalance","accuracy","pnlCents","returnOnSettledStake","drawdownCents","maxConsecutiveWins","maxConsecutiveLosses","settledWithPnl","settledWithoutPnl"];
 
 function gmoneyContext() {
   const props=PropertiesService.getScriptProperties();
@@ -131,6 +132,7 @@ function gmoneyJob(ctx,tree,job,asOf) {
   const checkpoint="progresso-"+stem+".json";
   const id="progress-"+stem;
   let previous=gmoneyRead(ctx,tree.control,id,checkpoint);
+  if(previous?.schema!==2)previous=null;
   const published=previous?.asOf===asOf&&previous.complete;
   if(published||previous?.complete&&previous.closed)return {done:true,closed:previous.closed};
   // Re-read open periods to include late KV arrivals in already scanned slots.
@@ -147,23 +149,36 @@ function gmoneyJob(ctx,tree,job,asOf) {
     throw Error("A paginação mudou. O último relatório completo foi mantido.");
   }
   const joined=mergePages(previous?.accumulators??[],data.accumulators);
+  const telegramDaily=Object.values(Object.fromEntries([...(previous?.telegramDaily??[]),...(data.telegramDaily??[])]
+    .filter(item=>item.date>=GMONEY_HISTORY_START).map(item=>[item.date,item])));
   const completed=data.nextCursor===null;
   const closed=job.period!=="all"&&data.to<Date.now()/1000 &&
     gmoneyDate(data.to)===gmoneyNext(job.period,job.date);
   if(completed){
+    const telegramTotals=Object.create(null);
+    for(const day of telegramDaily) for(const [key,row] of Object.entries(day.performance??{})){
+      const fields=["samples","wins","losses","ties","missing","pnl"];
+      const total=telegramTotals[key]??=Object.fromEntries(fields.map(field=>[field,0]));
+      for(const field of fields) total[field]=Number.isFinite(row[field])&&Number.isFinite(total[field])
+        ?total[field]+row[field]:null;
+    }
     const output={version:"V26.1",source:"GMONEY V26 / KV AUDIT",mode:data.mode,timezone:data.timezone,
       period:data.period,reference:job.date,from:data.from,to:data.to,asOf:data.asOf,complete:true,
       generatedAt:new Date().toISOString(),simulatedAccount:data.simulatedAccount,basis:data.basis,
-      report:visibleReport(joined)};
+      report:visibleReport(joined),pendingObserved:data.pending??null,telegramDailyConfirmed:telegramDaily,telegramExperimentalTotals:telegramTotals};
     const target=tree.periods[job.period];
     const csv=gmoneyCsv(output.report);
     gmoneyItem(ctx,target,"csv-"+stem,stem+".csv","text/csv",csv);
     gmoneyItem(ctx,target,"sheet-"+stem,stem,GMONEY_SHEET_MIME,csv,"text/csv");
     gmoneyItem(ctx,target,"json-"+stem,stem+".json","application/json",JSON.stringify(output,null,2));
+    const verified=gmoneyRead(ctx,target,"json-"+stem,stem+".json");
+    if(verified?.asOf!==output.asOf||verified?.report?.length!==output.report.length) {
+      throw Error("O Drive não confirmou o relatório publicado.");
+    }
     ctx.total++;
   }
   gmoneyItem(ctx,tree.control,id,checkpoint,"application/json",JSON.stringify({
-    from:data.from,until:data.pageUntil,asOf:freeze,complete:completed,closed,accumulators:joined
+    schema:2,from:data.from,until:data.pageUntil,asOf:freeze,complete:completed,closed,accumulators:joined,telegramDaily
   }));
   return {done:completed,closed};
 }
@@ -176,17 +191,11 @@ function sincronizarGmoney() {
     // Let the latest closed collection window settle in KV before freezing a report.
     const asOf=Math.floor((Date.now()/1000-120)/300)*300;
     const today=gmoneyDate(asOf);
-    let first=ctx.props.getProperty("GMONEY_HISTORY_FROM");
-    if(!first){
-      const probe=gmoneyPeriodRequest(ctx,{period:"all",scope:"all",asOf});
-      if(!probe)return;
-      first=gmoneyDate(probe.from);
-      ctx.props.setProperty("GMONEY_HISTORY_FROM",first);
-    }
-    const jobs=[{period:"all",date:null}];
+    const first=GMONEY_HISTORY_START;
+    const jobs=[{period:"all",date:first}];
     for(const period of ["daily","weekly","monthly"]){
       const current=gmoneyStart(period,today);
-      const property="GMONEY_BACKFILL_"+period.toUpperCase();
+      const property="GMONEY_BACKFILL_V2_"+period.toUpperCase();
       const previous=ctx.props.getProperty(property)??gmoneyStart(period,first);
       jobs.push({period,date:current});
       if(previous<current)jobs.push({period,date:previous,property});

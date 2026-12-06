@@ -93,19 +93,28 @@ export async function reportV26(request,env,clock=Date.now) {
     const kv=env.AUDIT;
     const [main,legacy]=await Promise.all([kv.get("v24:state","json"),
       scope==="principal"?null:kv.get("state","json")]);
-    const [from,limit]=period==="all"?[await getFirst(kv,main,legacy,scope,asOf),asOf]:standardRange(period,anchor);
+    const [from,limit]=period==="all"?[params.has("date")?Math.min(anchor,asOf):await getFirst(kv,main,legacy,scope,asOf),asOf]:standardRange(period,anchor);
     const to=Math.min(limit,asOf), cursor=cursorInput??from;
     if(cursor<from||cursor>to||(cursorInput!==null&&cursor===to))return json({error:"Cursor fora do período"},400);
     const empty=cursor===to;
     const {journals,until}=!empty&&scope!=="principal"?await journalsPage(kv,cursor,to):{journals:new Map(),until:to};
     const rows=empty?[]:(await records(kv,cursor,until,scope,{main,legacy,journals})).filter(row=>
       filters.every(k=>!params.has(k)||(k==="hour"?Number(hour)===row.entryHourBrasilia:params.get(k)===row[k])));
+    const telegramDaily=scope==="principal"?[]:[...journals.values()].flatMap(batch=>
+      batch.daily && batch.alerts?.some(alert=>alert.kind==="daily" && alert.result==="sent")
+        ? [{date:batch.daily.day,performance:batch.daily.performance}] : []);
+    const pending = period==="all" && scope==="all" && !filters.some(key=>params.has(key)) ? {
+      observedAt:now,
+      principal:(main?.trades??[]).filter(t=>t.result==="PENDENTE" && (t.observedAt??t.decisionAt)>=from).length,
+      experimental:Object.values(main?.experimentalV243?.labs??{}).flatMap(lab=>lab.pending??[])
+        .filter(t=>(t.observedAt??t.decisionAt)>=from).length
+    } : null;
     const accumulators=reportPage(rows,group==="all"?dimensions:[group]);
     return json({version:"V26",mode:"SIMULADO",timezone,period,scope,group,from,to,asOf,
       pageFrom:cursor,pageUntil:until,nextCursor:until<to?until:null,complete:cursor===from&&until===to,
       filters:Object.fromEntries(filters.filter(k=>params.has(k)).map(k=>[k,params.get(k)])),
-      report:visibleReport(accumulators),accumulators,
-      basis:"Vitórias / (vitórias + perdas); rentabilidade sobre entradas liquidadas conhecidas; valores em centavos. Drawdown e sequências são descritivos, por escopo e grupo. As páginas devem ser unidas em ordem.",
+      report:visibleReport(accumulators),accumulators,telegramDaily,pending,
+      basis:"Vitórias / (vitórias + perdas); rentabilidade sobre entradas liquidadas conhecidas; valores em centavos. Drawdown e sequências são descritivos, por escopo e grupo. As páginas devem ser unidas em ordem. Saldo pendente é a diferença entre sinais e desfechos registrados no recorte, podendo incluir efeitos de fronteira ou lacunas do acervo. Empates e registros sem dados são neutros nas sequências.",
       backtestAvailable:false,
       simulatedAccount:{initialBalanceCents:30700,balanceCents:main?.balance??null,stakeCents:1000}
     });

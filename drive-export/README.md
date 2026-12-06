@@ -32,6 +32,8 @@ GMONEY/
 
 Cada período recebe arquivos JSON e CSV e uma planilha Google Sheets com nomes estáveis. A planilha é gerada a partir do CSV usando o serviço Drive v3 já autorizado. A pasta `Controle` guarda o progresso das consultas e permite retomar a paginação sem contar o mesmo resultado duas vezes. O JSON consolidado pode ser anexado ao ChatGPT ou selecionado pelo app Google Drive, quando a conta oferecer o recurso. A estrutura Forex fica pronta para uma futura fonte autorizada.
 
+O acumulado consulta o histórico disponível desde 03/12/2026 em Brasília. O JSON inclui pendências observadas na banca principal e no livro experimental, além dos resumos experimentais originais cujo envio diário tem recibo confirmado no KV. Confirmações de lote não identificam todos os sinais individuais enviados.
+
 Uma execução faz até nove consultas à API privada. O histórico existente pode levar vários ciclos para aparecer por completo. O Apps Script escolhe o horário exato do gatilho. A exportação depende das cotas e do espaço gratuitos vigentes.
 
 [Testes](./export.test.mjs) · [Serviço avançado do Drive](https://developers.google.com/apps-script/advanced/drive) · [Cotas do Apps Script](https://developers.google.com/apps-script/guides/services/quotas)

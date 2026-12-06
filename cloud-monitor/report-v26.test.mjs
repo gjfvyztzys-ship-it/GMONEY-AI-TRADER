@@ -36,6 +36,13 @@ for(let i=0;i<22;i++){
  rows.push({event:"signal",scope:"lab",asset:"BTC/USD"},
   {event:"result",result:type,pnlCents:pnl,stakeCents:1000,scope:"lab",asset:"BTC/USD"});
 }
+const confirmed = kv.get(journalKey(base+300));
+confirmed.daily = {day:"2026-12-04",performance:{"BTC/USD:M5":{wins:1}}};
+confirmed.alerts = [{kind:"daily",result:"sent"}];
+const unconfirmed = kv.get(journalKey(base+600));
+unconfirmed.daily = {day:"2026-12-03",performance:{}};
+unconfirmed.alerts = [{kind:"daily",result:"unconfirmed"}];
+
 kv.set("v24:state",{balance:30700,trades:[]});
 kv.set("state",{rows:[]});
 const read=(q="",token=reportToken,method="GET")=>reportV26(new Request("https://fixture.test/v26/reports?"+q,{
@@ -84,6 +91,8 @@ for(const period of ["daily","weekly","monthly","all"]){
  const date=new Date((start.from-10800)*1000).toISOString().slice(0,10);
  assert.equal(date,({daily:"2026-12-05",weekly:"2026-11-30",monthly:"2026-12-01",all:"2026-12-05"})[period]);
 }
+const requested=await (await read("period=all&date=2026-12-03")).json();
+assert.equal(new Date((requested.from-10800)*1000).toISOString().slice(0,10),"2026-12-03");
 const empty=await (await read("scope=principal&period=all")).json();
 assert.equal(empty.complete,true);
 assert.deepEqual(empty.report,[]);

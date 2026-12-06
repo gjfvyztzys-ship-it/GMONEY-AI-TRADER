@@ -3,14 +3,21 @@ const numberFields = ["signals","wins","losses","ties","missing","knownPnl","unk
   "knownStake","stake","matchedPnl"];
 const zero = () => ({
   ...Object.fromEntries(numberFields.map(key=>[key,0])),
-  peak:0, trough:0, drawdown:0, prefixLosses:0, suffixLosses:0, maxLosses:0
+  peak:0, trough:0, drawdown:0, prefixLosses:0, suffixLosses:0, maxLosses:0, prefixWins:0, suffixWins:0, maxWins:0
 });
 
 function observe(a, row) {
   if (row.event==="signal") {a.signals++;return;}
-  if (row.result==="WIN") {a.wins++;a.suffixLosses=0;}
+  if (row.result==="WIN") {
+    a.wins++;
+    if (a.losses===0) a.prefixWins++;
+    a.suffixWins++;
+    a.maxWins=Math.max(a.maxWins,a.suffixWins);
+    a.suffixLosses=0;
+  }
   if (row.result==="LOSS") {
     a.losses++;
+    a.suffixWins=0;
     if (a.wins===0) a.prefixLosses++;
     a.suffixLosses++;
     a.maxLosses=Math.max(a.maxLosses,a.suffixLosses);
@@ -42,7 +49,10 @@ function join(a,b) {
     drawdown:Math.max(a.drawdown,b.drawdown,a.peak-(a.pnl+b.trough)),
     prefixLosses:a.wins===0?a.prefixLosses+b.prefixLosses:a.prefixLosses,
     suffixLosses:b.wins===0?a.suffixLosses+b.suffixLosses:b.suffixLosses,
-    maxLosses:Math.max(a.maxLosses,b.maxLosses,a.suffixLosses+b.prefixLosses)
+    maxLosses:Math.max(a.maxLosses,b.maxLosses,a.suffixLosses+b.prefixLosses),
+    prefixWins:a.losses===0?a.prefixWins+b.prefixWins:a.prefixWins,
+    suffixWins:b.losses===0?a.suffixWins+b.suffixWins:b.suffixWins,
+    maxWins:Math.max(a.maxWins,b.maxWins,a.suffixWins+b.prefixWins)
   };
 }
 
@@ -74,9 +84,10 @@ function mergePages(first,second) {
 function visibleReport(groups) {
   return groups.map(({accumulator:a,...g})=>({
     ...g,signals:a.signals,wins:a.wins,losses:a.losses,ties:a.ties,missing:a.missing,
+    pendingBalance:a.signals-a.wins-a.losses-a.ties-a.missing,
     decided:a.wins+a.losses,accuracy:a.wins+a.losses?a.wins/(a.wins+a.losses):null,
     pnlCents:a.knownPnl?a.pnl:null,returnOnSettledStake:a.stake?a.matchedPnl/a.stake:null,
-    drawdownCents:a.knownPnl?a.drawdown:null,maxConsecutiveLosses:a.maxLosses,
+    drawdownCents:a.knownPnl?a.drawdown:null,maxConsecutiveLosses:a.maxLosses,maxConsecutiveWins:a.maxWins,
     settledWithPnl:a.knownPnl,settledWithoutPnl:a.unknownPnl
   })).sort((a,b)=>a.scope.localeCompare(b.scope)||a.dimension.localeCompare(b.dimension)||String(a.key).localeCompare(String(b.key),"pt-BR",{numeric:true}));
 }
