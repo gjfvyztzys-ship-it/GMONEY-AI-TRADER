@@ -109,11 +109,14 @@ export async function reportV26(request,env,clock=Date.now) {
       experimental:Object.values(main?.experimentalV243?.labs??{}).flatMap(lab=>lab.pending??[])
         .filter(t=>(t.observedAt??t.decisionAt)>=from).length
     } : null;
+    const latestOperationAt=rows.reduce((latest,row)=>row.event==="signal"?Math.max(latest,row.at):latest,0)||null;
+    const latestResultAt=rows.reduce((latest,row)=>row.event==="result"?Math.max(latest,row.at):latest,0)||null;
     const accumulators=reportPage(rows,group==="all"?dimensions:[group]);
     return json({version:"V26",mode:"SIMULADO",timezone,period,scope,group,from,to,asOf,
       pageFrom:cursor,pageUntil:until,nextCursor:until<to?until:null,complete:cursor===from&&until===to,
       filters:Object.fromEntries(filters.filter(k=>params.has(k)).map(k=>[k,params.get(k)])),
       report:visibleReport(accumulators),accumulators,telegramDaily,pending,
+      freshness:{latestOperationAt,latestResultAt,lastCollectionAt:main?.lastRun??null},
       basis:"Vitórias / (vitórias + perdas); rentabilidade sobre entradas liquidadas conhecidas; valores em centavos. Drawdown e sequências são descritivos, por escopo e grupo. As páginas devem ser unidas em ordem. Saldo pendente é a diferença entre sinais e desfechos registrados no recorte, podendo incluir efeitos de fronteira ou lacunas do acervo. Empates e registros sem dados são neutros nas sequências.",
       backtestAvailable:false,
       simulatedAccount:{initialBalanceCents:30700,balanceCents:main?.balance??null,stakeCents:1000}

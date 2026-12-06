@@ -16,7 +16,7 @@ function gmoneyContext() {
   if(!/^[A-Za-z0-9_-]{32,128}$/.test(readToken??"")){
     throw Error("Configure GMONEY_READ_TOKEN nas propriedades de um projeto privado.");
   }
-  return {props,readToken,items:new Map(),verified:new Set(),remaining:9,stopAt:Date.now()+250000,total:0};
+  return {props,readToken,items:new Map(),verified:new Set(),remaining:9,stopAt:Date.now()+15000,total:0};
 }
 
 function gmoneyPrivate(ctx,id) {
@@ -132,11 +132,14 @@ function gmoneyJob(ctx,tree,job,asOf) {
   const checkpoint="progresso-"+stem+".json";
   const id="progress-"+stem;
   let previous=gmoneyRead(ctx,tree.control,id,checkpoint);
-  if(previous?.schema!==2)previous=null;
+  if(previous?.schema!==3)previous=null;
   const published=previous?.asOf===asOf&&previous.complete;
   if(published||previous?.complete&&previous.closed)return {done:true,closed:previous.closed};
-  // Re-read open periods to include late KV arrivals in already scanned slots.
-  if(previous?.complete)previous=null;
+  // Re-read the last page for late KV arrivals. Start over daily to reconcile the older prefix.
+  if(previous?.complete) {
+    previous=previous.replay && previous.reconciledOn===gmoneyDate(asOf)
+      ? {...previous.replay,asOf,complete:false,reconciledOn:previous.reconciledOn} : null;
+  }
   const freeze=previous&&!previous.complete?previous.asOf:asOf;
   const cursor=previous?.until??null;
   const request={period:job.period,date:job.date,scope:"all",group:"all",asOf:freeze,cursor};
@@ -149,6 +152,11 @@ function gmoneyJob(ctx,tree,job,asOf) {
     throw Error("A paginação mudou. O último relatório completo foi mantido.");
   }
   const joined=mergePages(previous?.accumulators??[],data.accumulators);
+  const freshness={
+    latestOperationAt:Math.max(previous?.freshness?.latestOperationAt??0,data.freshness?.latestOperationAt??0)||null,
+    latestResultAt:Math.max(previous?.freshness?.latestResultAt??0,data.freshness?.latestResultAt??0)||null,
+    lastCollectionAt:data.freshness?.lastCollectionAt??null
+  };
   const telegramDaily=Object.values(Object.fromEntries([...(previous?.telegramDaily??[]),...(data.telegramDaily??[])]
     .filter(item=>item.date>=GMONEY_HISTORY_START).map(item=>[item.date,item])));
   const completed=data.nextCursor===null;
@@ -164,7 +172,7 @@ function gmoneyJob(ctx,tree,job,asOf) {
     }
     const output={version:"V26.1",source:"GMONEY V26 / KV AUDIT",mode:data.mode,timezone:data.timezone,
       period:data.period,reference:job.date,from:data.from,to:data.to,asOf:data.asOf,complete:true,
-      generatedAt:new Date().toISOString(),simulatedAccount:data.simulatedAccount,basis:data.basis,
+      generatedAt:new Date().toISOString(),freshness,simulatedAccount:data.simulatedAccount,basis:data.basis,
       report:visibleReport(joined),pendingObserved:data.pending??null,telegramDailyConfirmed:telegramDaily,telegramExperimentalTotals:telegramTotals};
     const target=tree.periods[job.period];
     const csv=gmoneyCsv(output.report);
@@ -175,10 +183,18 @@ function gmoneyJob(ctx,tree,job,asOf) {
     if(verified?.asOf!==output.asOf||verified?.report?.length!==output.report.length) {
       throw Error("O Drive não confirmou o relatório publicado.");
     }
+    if(job.period==="all"){
+      gmoneyItem(ctx,tree.control,"sync-ai-v26","sincronizacao-ai-trader.json","application/json",JSON.stringify({
+        synchronizedAt:new Date().toISOString(),asOf:data.asOf, ...freshness
+      }));
+    }
     ctx.total++;
   }
   gmoneyItem(ctx,tree.control,id,checkpoint,"application/json",JSON.stringify({
-    schema:2,from:data.from,until:data.pageUntil,asOf:freeze,complete:completed,closed,accumulators:joined,telegramDaily
+    schema:3,from:data.from,until:data.pageUntil,asOf:freeze,complete:completed,closed,accumulators:joined,telegramDaily,
+    freshness,reconciledOn:previous?.reconciledOn??gmoneyDate(freeze),
+    replay:completed&&previous ? {from:previous.from,until:previous.until,accumulators:previous.accumulators,
+      telegramDaily:previous.telegramDaily,freshness:previous.freshness} : null
   }));
   return {done:completed,closed};
 }
@@ -192,12 +208,12 @@ function sincronizarGmoney() {
     const asOf=Math.floor((Date.now()/1000-120)/300)*300;
     const today=gmoneyDate(asOf);
     const first=GMONEY_HISTORY_START;
-    const jobs=[{period:"all",date:first}];
+    const jobs=[{period:"all",date:first},{period:"daily",date:today}];
     for(const period of ["daily","weekly","monthly"]){
       const current=gmoneyStart(period,today);
       const property="GMONEY_BACKFILL_V2_"+period.toUpperCase();
       const previous=ctx.props.getProperty(property)??gmoneyStart(period,first);
-      jobs.push({period,date:current});
+      if(period!=="daily")jobs.push({period,date:current});
       if(previous<current)jobs.push({period,date:previous,property});
     }
     while(jobs.length&&ctx.remaining>0&&Date.now()<ctx.stopAt) {
@@ -233,9 +249,13 @@ function instalarGmoney() {
   const lock=LockService.getScriptLock();
   if(!lock.tryLock(1000))throw Error("Já existe uma exportação GMONEY em execução.");
   try{
-    if(!ScriptApp.getProjectTriggers().some(t=>t.getHandlerFunction()===GMONEY_HANDLER)){
-      ScriptApp.newTrigger(GMONEY_HANDLER).timeBased().everyHours(1).create();
-    }
+    const props=PropertiesService.getScriptProperties();
+    const own=ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()===GMONEY_HANDLER);
+    const activeId=props.getProperty("GMONEY_AI_TRADER_TRIGGER_5M");
+    const active=own.find(t=>t.getUniqueId()===activeId) ??
+      ScriptApp.newTrigger(GMONEY_HANDLER).timeBased().everyMinutes(5).create();
+    props.setProperty("GMONEY_AI_TRADER_TRIGGER_5M",active.getUniqueId());
+    for(const trigger of own)if(trigger.getUniqueId()!==active.getUniqueId())ScriptApp.deleteTrigger(trigger);
   }finally{lock.releaseLock();}
   sincronizarGmoney();
 }

@@ -4,7 +4,8 @@ import vm from "node:vm";
 
 const files=new Map(), properties=new Map([["GMONEY_READ_TOKEN","fixture-read-key-12345678901234567890"]]);
 let actualReport=null;
-let now=Date.parse("2026-12-05T15:11:00Z"), nextId=1, triggers=0, block=false, splitAll=false, calls=[];
+let now=Date.parse("2026-12-05T15:11:00Z"), nextId=1, triggers=1, block=false, splitAll=false, calls=[];
+const triggerIds=new Set(["legacy-hourly"]);
 const fromLabel=label=>Date.parse(label+"T03:00:00Z")/1000;
 const labelAt=epoch=>new Date((epoch-10800)*1000).toISOString().slice(0,10);
 const baseline=fromLabel("2026-12-03")+3600;
@@ -44,8 +45,12 @@ const context=vm.createContext({
   LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})},
   ScriptApp:{
     getOAuthToken:()=>"google-fixture",
-    getProjectTriggers:()=>Array.from({length:triggers},()=>({getHandlerFunction:()=>"sincronizarGmoney"})),
-    newTrigger:()=>({timeBased:()=>({everyHours:n=>{assert.equal(n,1);return {create:()=>triggers++};}})})
+    getProjectTriggers:()=>[...triggerIds,"forex-fixture"].map(id=>({getHandlerFunction:()=>id==="forex-fixture"
+      ?"sincronizarGmoneyForex":"sincronizarGmoney",getUniqueId:()=>id})),
+    deleteTrigger:t=>{assert.notEqual(t.getUniqueId(),"forex-fixture");triggerIds.delete(t.getUniqueId());triggers--;},
+    newTrigger:()=>({timeBased:()=>({everyMinutes:n=>{assert.equal(n,5);return {create:()=>{
+      triggers++; triggerIds.add("five-minute"); return {getUniqueId:()=>"five-minute"};
+    }};}})})
   },
   Utilities:{formatDate:d=>labelAt(d.valueOf()/1000),newBlob:(text,type,name)=>({text,type,name})},
   UrlFetchApp:{fetch(url,opt){
@@ -84,6 +89,7 @@ const find=tag=>[...files.values()].find(f=>f.tag===tag);
 const read=tag=>JSON.parse(find(tag).body);
 run("instalarGmoney()");
 assert.equal(triggers,1);
+assert.deepEqual([...triggerIds],["five-minute"]);
 assert.equal(find("root").name,"GMONEY");
 assert.equal(find("forex-monthly").parent,find("forex").id);
 assert.ok(![...files.values()].some(f=>f.parent===find("forex-daily").id));
@@ -102,8 +108,15 @@ assert.equal(find("json-acumulado").id,old);
 assert.equal(read("json-acumulado").report.find(x=>x.dimension==="total").losses,3);
 assert.equal(read("json-daily-2026-12-05").report.find(x=>x.dimension==="total").drawdownCents,2000);
 assert.equal(calls.filter(call=>call.period==="all"&&call.cursor).length,1);
+assert.ok(read("sync-ai-v26").synchronizedAt);
 assert.equal(find("sheet-acumulado").mimeType,"application/vnd.google-apps.spreadsheet");
 assert.equal(find("json-daily-2026-12-03").mimeType,"application/json");
+const splice=read("progress-acumulado").replay.until;
+now+=300000;
+calls=[];
+run("sincronizarGmoney()");
+assert.equal(calls.find(call=>call.period==="all").cursor,String(splice));
+assert.equal(read("json-acumulado").report.find(x=>x.dimension==="total").losses,3);
 
 block=true;
 now+=3600000;

@@ -10,7 +10,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-      - run: node --test cloud-monitor/*.test.mjs
+      - run: node --test cloud-monitor/*.test.mjs drive-export/*.test.mjs
       - run: node --check monitoring/panel.mjs
       - run: npx --yes wrangler@4 deploy --dry-run --outdir "${{ runner.temp }}/gmoney-worker"
         working-directory: cloud-monitor
