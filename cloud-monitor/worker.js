@@ -129,7 +129,7 @@ const c=raw.filter(v=>Array.isArray(v)&&v.length===6&&v.every(Number.isFinite)&&
 if(c.length<151||c.some((v,i)=>i&&v[0]-c[i-1][0]!==300))throw Error("Historico incompleto");
 const state=await env.AUDIT.get("state","json")||{rows:[],checks:[],last:0};
 const start=c.at(-1)[0]+300;
-for(const x of state.rows){if(x.result!=="PENDENTE")continue;const entry=c.find(v=>v[0]===x.start),exit=c.find(v=>v[0]===x.start+600);if(entry&&exit){x.entry=entry[3];x.exit=exit[4];const sign=Math.sign(x.exit-x.entry);x.result=!sign?"EMPATE":sign===(x.dir==="CALL"?1:-1)?"WIN":"LOSS";}else if(now>x.start+86400)x.result="SEM DADOS";}
+for(const x of state.rows){if(x.result!=="PENDENTE")continue;const entry=c.find(v=>v[0]===x.start),exit=c.find(v=>v[0]===x.start+600);if(entry&&exit){x.entry=entry[3];x.exit=exit[4];const sign=Math.sign(x.exit-x.entry);x.result=!sign?"EMPATE":sign===(x.dir==="CALL"?1:-1)?"WIN":"LOSS";x.settledAt=now;}else if(now>x.start+86400){x.result="SEM DADOS";x.settledAt=now;}}
 if(start>state.last&&now-start<=120){
 const gap=state.last?Math.max(0,(start-state.last)/300-1):null;
 const dir=now-start<=45?evaluateSignal(c):0;
